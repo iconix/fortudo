@@ -376,15 +376,13 @@ export function validateAndGetReschedulePlan(taskToPlace, otherScheduledTasks) {
 // GAP FINDING
 // ============================================================================
 
-/**
- * Finds gaps between locked tasks where a new task could fit
- * @param {Array} lockedTasks - Array of locked scheduled tasks
- * @param {number} requiredDuration - Duration in minutes needed
- * @returns {Array} Array of gap objects with {start, end, durationMinutes}
- */
 export function getScheduleAvailability(scheduledTasks) {
     const sorted = scheduledTasks
-        .filter((task) => task.type === 'scheduled' && task.startDateTime && task.endDateTime)
+        .filter(
+            (task) =>
+                task.type === 'scheduled' &&
+                Date.parse(task.endDateTime) >= Date.parse(task.startDateTime)
+        )
         .sort((a, b) => Date.parse(a.startDateTime) - Date.parse(b.startDateTime));
     const gaps = [];
     let endISO = null;
@@ -394,7 +392,6 @@ export function getScheduleAvailability(scheduledTasks) {
     for (const task of sorted) {
         const start = Date.parse(task.startDateTime);
         const taskEnd = Date.parse(task.endDateTime);
-        if (!Number.isFinite(start) || !Number.isFinite(taskEnd) || taskEnd < start) continue;
 
         if (endISO !== null && start > end) {
             const durationMinutes = Math.round((start - end) / 60000);
