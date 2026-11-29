@@ -56,6 +56,50 @@ Additional inspected safeguards include `__tests__/time-utils.test.js` for activ
 
 Inspect the release status of each branch before relying on a gate in production. The deployed preview suites listed here require their designated remote environment. This evidence register does not report a live acceptance run.
 
+## Startup fallback replay from #169
+
+When the app script failed to download, the page stayed on “Loading Fortudo…” instead of showing “Fortudo couldn’t load.” The Chromium test holds the fallback script, aborts the request for `app.js`, then releases the fallback script. On the old page the listener could miss the error. With #154’s script order, the listener is in place when the browser delivers it. [Original CI failure](https://github.com/iconix/fortudo/actions/runs/46301069206/job/141466093123) · [Browser test](https://github.com/iconix/fortudo/blob/c6af0833d555e1e7fb02849a3fbc3a6b58a2ee21/tests/e2e/test_startup_fallback.py)
+
+| Build | Result with the fallback script held back |
+| --- | --- |
+| Main at `7a9a7c7` | 3 of 3 failed with the original message mismatch |
+| #169 at `0540612` | 3 of 3 failed with the same mismatch |
+| #154 at `c6af083` | 8 of 8 passed |
+| #169 with #154’s HTML | 8 of 8 passed |
+
+Main passed the opposite order, with the listener loaded first. On the combined build, #169’s original case and all nine #154 fallback checks also passed. The late-script case uses the Reload link and checks the URL, the saved draft in session storage, and the task in IndexedDB.
+
+### Rerun the comparison
+
+From the repository root in Bash or Git Bash, create a fresh worktree. Keep #154’s test in a separate file so the same assertions run against each page and #169’s original test stays available.
+
+```bash
+git fetch origin main refs/pull/154/head refs/pull/169/head
+git worktree add --detach ../fortudo-fallback-replay 7a9a7c7
+cd ../fortudo-fallback-replay
+git show c6af083:tests/e2e/test_startup_fallback.py > tests/e2e/test_154_replay.py
+uv run --locked playwright install chromium
+
+test_file=tests/e2e/test_154_replay.py
+case_name=test_failed_boot_can_reload_without_losing_local_data
+late_app() {
+    uv run --locked pytest -q "${test_file}::${case_name}[late-app]"
+}
+
+late_app                                            # main: expect the message mismatch
+uv run --locked pytest -q "${test_file}::${case_name}[early-app]"  # main control: pass
+git switch --detach 0540612
+late_app                                            # #169: expect the same mismatch
+git switch --detach c6af083
+late_app                                            # #154: pass
+git switch --detach 0540612
+git restore --source=c6af083 -- public/index.html
+late_app                                            # #169 with #154’s HTML: pass
+uv run --locked pytest -q "tests/e2e/test_startup_fallback.py::${case_name}[app]" "$test_file"
+```
+
+Run each `late_app` call three times on the old pages and eight times on the fixed pages to match the table. The final command should report ten passes. The fixture serves the current worktree and blocks service workers for the race, so the combined case needs only the HTML change.
+
 ## Failure modes recorded in the docs
 
 | What can go wrong | Evidence and current coverage |
