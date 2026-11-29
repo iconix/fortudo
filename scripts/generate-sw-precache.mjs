@@ -45,7 +45,8 @@ for (const f of files) {
     const canonicalContents = TEXT_EXTENSIONS.has(extname(f))
         ? contents.toString('utf8').replace(/\r\n/g, '\n')
         : contents;
-    hash.update(f).update(canonicalContents);
+    const contentHash = createHash('sha256').update(canonicalContents).digest();
+    hash.update(f).update('\0').update(contentHash);
 }
 const version = hash.digest('hex').slice(0, 12);
 
