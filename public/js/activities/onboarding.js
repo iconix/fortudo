@@ -31,6 +31,7 @@ const STEPS = [
 ];
 
 let currentTarget = null;
+let activeWalkthrough = null;
 
 function removeExistingOnboarding() {
     document.getElementById(ONBOARDING_ROOT_ID)?.remove();
@@ -63,12 +64,12 @@ function selectInsightsView() {
 }
 
 async function dismissOnboarding() {
-    removeExistingOnboarding();
+    activeWalkthrough?.abort();
     await setOnboardingDismissed(true);
 }
 
 async function remindLater() {
-    removeExistingOnboarding();
+    activeWalkthrough?.abort();
     await snoozeOnboarding();
 }
 
@@ -77,6 +78,7 @@ function renderStep(stepIndex, { signal }) {
 
     const step = STEPS[stepIndex];
     step.prepare?.();
+    if (signal.aborted) return;
     const target = getStepTarget(step);
     if (!target) {
         return;
@@ -142,6 +144,20 @@ export async function maybeShowOnboarding({ activitiesEnabled = false, signal } 
         return;
     }
 
-    signal?.addEventListener('abort', removeExistingOnboarding, { once: true });
-    renderStep(0, { signal });
+    activeWalkthrough?.abort();
+    const lifetime = new AbortController();
+    activeWalkthrough = lifetime;
+    lifetime.signal.addEventListener(
+        'abort',
+        () => {
+            removeExistingOnboarding();
+            activeWalkthrough = null;
+        },
+        { once: true }
+    );
+    signal?.addEventListener('abort', () => lifetime.abort(), {
+        once: true,
+        signal: lifetime.signal
+    });
+    renderStep(0, { signal: lifetime.signal });
 }
