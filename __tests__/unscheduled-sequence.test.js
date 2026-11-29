@@ -512,3 +512,39 @@ test('moving a card changes only its position for every order, source, and desti
         }
     }
 });
+
+test.each(['saved', 'reloaded', 'rolled back'])(
+    'a second move waits until the first move is %s',
+    async (outcome) => {
+        const before = sequenceDocument(['a', 'b', 'c']);
+        const harness = createHarness(
+            ['a', 'b', 'c'].map((id) => task(id)),
+            before
+        );
+        const write = deferred();
+        const read = deferred();
+        const startedRead = deferred();
+        harness.persistSequence.mockReturnValueOnce(write.promise);
+        harness.reloadSequence.mockImplementationOnce(() => {
+            startedRead.resolve();
+            return read.promise;
+        });
+        const first = harness.sequence.move('c', { kind: 'top' });
+        const second = () => harness.sequence.move('a', { kind: 'bottom' });
+        expect(second()).toMatchObject({ success: false, code: 'unavailable' });
+        if (outcome === 'saved') {
+            write.resolve();
+        } else {
+            write.reject(new Error('write failed'));
+            await startedRead.promise;
+            expect(second()).toMatchObject({ success: false, code: 'unavailable' });
+            if (outcome === 'reloaded') read.resolve(sequenceDocument(['b', 'a', 'c']));
+            else read.reject(new Error('reload failed'));
+        }
+        expect((await first.settled).success).toBe(outcome === 'saved');
+        const expected = outcome === 'saved' ? ['c', 'b', 'a'] : ['b', 'c', 'a'];
+        expect(await second().settled).toEqual({ success: true });
+        expect(ids(harness)).toEqual(expected);
+        expect(ids(createHarness(harness.getTasks(), harness.getSequence()))).toEqual(expected);
+    }
+);
