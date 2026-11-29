@@ -136,3 +136,37 @@ describe('lossless taxonomy persistence', () => {
         expect(stored.categories[0].futureCategory).toBeUndefined();
     });
 });
+
+test('unknown JSON follows the same group and category through every pair of edits and reloads', async () => {
+    const edits = [
+        () => updateGroup('work', { label: 'Renamed group' }),
+        () => updateCategory('work/meetings', { label: 'Renamed category' }),
+        async () => {
+            await archiveCategory('work/meetings');
+            await restoreCategory('work/meetings');
+        },
+        async () => {
+            await archiveGroup('work');
+            await restoreGroup('work');
+        }
+    ];
+    for (const first of edits) {
+        for (const second of edits) {
+            const seed = sourceTaxonomy();
+            await putConfig(seed);
+            await loadTaxonomy();
+            for (const edit of [first, second]) {
+                await edit();
+                await loadTaxonomy();
+                const stored = await storedTaxonomy();
+                expect(stored.futureRoot).toEqual(seed.futureRoot);
+                expect(stored.groups.find((row) => row.id === GROUP_ID)?.futureGroup).toEqual(
+                    seed.groups[0].futureGroup
+                );
+                expect(
+                    stored.categories.find((row) => row.id === CATEGORY_ID)?.futureCategory
+                ).toEqual(seed.categories[0].futureCategory);
+            }
+        }
+    }
+});
