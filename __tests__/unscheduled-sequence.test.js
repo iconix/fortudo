@@ -481,3 +481,34 @@ test('hydrate replaces sequence state from sync without writing', () => {
     expect(ids(harness)).toEqual(['c', 'b', 'a']);
     expect(harness.persistSequence).not.toHaveBeenCalled();
 });
+
+test('moving a card changes only its position for every order, source, and destination', async () => {
+    for (const order of ['abc', 'acb', 'bac', 'bca', 'cab', 'cba']) {
+        for (const source of order) {
+            for (const before of [...order, null]) {
+                const tasks = [...order].map((id) => task(id));
+                const original = JSON.stringify(tasks);
+                const harness = createHarness(
+                    tasks,
+                    sequenceDocument(['missing', ...order, order[0]])
+                );
+                const result = harness.sequence.move(source, { kind: 'before', taskId: before });
+                expect(result.success).toBe(true);
+                await result.settled;
+                const expected = [...order];
+                if (source !== before) {
+                    expected.splice(expected.indexOf(source), 1);
+                    expected.splice(
+                        before === null ? expected.length : expected.indexOf(before),
+                        0,
+                        source
+                    );
+                }
+                expect(ids(harness)).toEqual(expected);
+                expect(JSON.stringify(harness.getTasks())).toBe(original);
+                const reopened = createHarness(tasks, harness.getSequence());
+                expect(ids(reopened)).toEqual(expected);
+            }
+        }
+    }
+});
