@@ -183,3 +183,29 @@ describe('activity onboarding walkthrough', () => {
         );
     });
 });
+
+test('only the current walkthrough can change the visible step across room switches', async () => {
+    const { maybeShowOnboarding } = await import('../public/js/activities/onboarding.js');
+    for (let previousSteps = 0; previousSteps < 3; previousSteps++) {
+        for (let currentSteps = 0; currentSteps < 3; currentSteps++) {
+            renderTargets();
+            isOnboardingDismissed.mockReturnValue(false);
+            isOnboardingSnoozed.mockReturnValue(false);
+            const previous = new AbortController();
+            const current = new AbortController();
+            const show = (controller) =>
+                maybeShowOnboarding({ activitiesEnabled: true, signal: controller.signal });
+            const advance = () => document.querySelector('[data-activity-onboarding-next]').click();
+            await show(previous);
+            for (let step = 0; step < previousSteps; step++) advance();
+            await show(current);
+            for (let step = 0; step < currentSteps; step++) advance();
+            const visible = document.querySelector('[data-activity-onboarding]');
+            expect(visible).not.toBeNull();
+            previous.abort();
+            expect(document.querySelector('[data-activity-onboarding]')).toBe(visible);
+            current.abort();
+            expect(document.querySelector('[data-activity-onboarding]')).toBeNull();
+        }
+    }
+});
