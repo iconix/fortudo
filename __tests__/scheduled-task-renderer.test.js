@@ -486,6 +486,15 @@ describe('Scheduled Task Renderer Tests', () => {
             expect(beforeBoundary.textContent).toContain('next in 2h');
         });
 
+        test('keeps the all-done marker hidden while an enclosing task is running', () => {
+            const tasks = [createTask('long', '10:00', 60), createTask('short', '10:10', 10)];
+            renderTasks(tasks, mockCallbacks, mockInitListeners, null);
+            refreshCurrentGapHighlight(new Date('2025-01-15T10:30:00'));
+            expect(
+                document.querySelector('[data-boundary="after"]').classList.contains('hidden')
+            ).toBe(true);
+        });
+
         test('"after" boundary shown when now >= last task end', () => {
             const tasks = [createTask('1', '10:00', 60), createTask('2', '11:30', 60)];
             renderTasks(tasks, mockCallbacks, mockInitListeners, null);

@@ -7,7 +7,7 @@ import {
     extractTimeFromDateTime,
     escapeHtml
 } from '../utils.js';
-import { findScheduleGaps } from '../reschedule-engine.js';
+import { getScheduleAvailability } from '../reschedule-engine.js';
 import {
     computeEndTimePreview,
     computeOverlapPreview,
@@ -402,7 +402,7 @@ export function renderTasks(
         return updatedCallbacks;
     }
 
-    const gaps = findScheduleGaps(tasksToRender);
+    const { gaps, endISO } = getScheduleAvailability(scheduledTasks);
     const gapAfterTask = new Map(gaps.map((g) => [g.afterTaskId, g]));
     const editDrafts = captureScheduledEditDrafts(taskListElement);
 
@@ -425,7 +425,7 @@ export function renderTasks(
     });
     const { beforeBoundary, afterBoundary } = ensureScheduledTaskLayout(taskListElement);
     beforeBoundary.dataset.boundaryTime = scheduledTasks[0].startDateTime;
-    afterBoundary.dataset.boundaryTime = scheduledTasks[scheduledTasks.length - 1].endDateTime;
+    afterBoundary.dataset.boundaryTime = endISO || '';
     replaceScheduledTaskContent(taskListElement, html);
     applyScheduledEditDrafts(taskListElement, editDrafts);
 
