@@ -2,7 +2,10 @@
  * @jest-environment jsdom
  */
 
+jest.mock('../public/js/storage.js', () => require('../tests/fixtures/room-storage.js'));
+
 import { startApp } from '../public/js/app.js';
+import { resetTaskRoom, setupAppWithTasks } from '../tests/fixtures/task-room.js';
 import {
     setupIntegrationTestEnvironment,
     getRenderedTasksDOM,
@@ -20,23 +23,6 @@ import {
 } from '../public/js/tasks/manager.js';
 import { resetEventDelegation, renderTasks, refreshUI } from '../public/js/dom-renderer.js';
 import { getTaskFormElement } from '../public/js/tasks/form-utils.js';
-
-// Mock storage.js to spy on explicit task deltas
-jest.mock('../public/js/storage.js', () => ({
-    prepareStorage: jest.fn(() => Promise.resolve()),
-    initStorage: jest.fn(() => Promise.resolve()),
-    migrateDocTypes: jest.fn(() => Promise.resolve()),
-    putTasks: jest.fn(() => Promise.resolve({ succeededIds: [] })),
-    putConfig: jest.fn(() => Promise.resolve()),
-    deleteTasks: jest.fn(() => Promise.resolve({ succeededIds: [] })),
-    loadTasks: jest.fn(() => []),
-    loadActivities: jest.fn(() => []),
-    loadConfig: jest.fn(() => Promise.resolve(null)),
-    loadConfigWithConflicts: jest.fn(() =>
-        Promise.resolve({ config: null, conflictRevisions: [] })
-    ),
-    resolveConfigConflicts: jest.fn(() => Promise.resolve(null))
-}));
 
 jest.mock('../public/js/tasks/unscheduled-list.js', () => ({
     mountUnscheduledList: jest.fn(() => true),
@@ -91,15 +77,15 @@ jest.mock('../public/js/whats-new.js', () => ({
     maybeShowWhatsNew: jest.fn(() => Promise.resolve())
 }));
 import {
-    prepareStorage as mockPrepareStorageInternal,
-    initStorage as mockInitStorageInternal,
-    migrateDocTypes as mockMigrateDocTypesInternal,
-    putTasks as mockPutTasksInternal,
-    putConfig as mockPutConfigInternal,
-    deleteTasks as mockDeleteTasksInternal,
-    loadTasks as mockLoadTasksFromStorageInternal,
-    loadActivities as mockLoadActivitiesFromStorageInternal,
-    loadConfig as mockLoadConfigInternal
+    prepareStorage as mockPrepareStorage,
+    initStorage as mockInitStorage,
+    migrateDocTypes as mockMigrateDocTypes,
+    putTasks as mockPutTasks,
+    putConfig as mockPutConfig,
+    deleteTasks as mockDeleteTasks,
+    loadTasks as mockLoadTasksFromStorage,
+    loadActivities as mockLoadActivitiesFromStorage,
+    loadConfig as mockLoadConfig
 } from '../public/js/storage.js';
 import {
     onSyncStatusChange as mockOnSyncStatusChangeInternal,
@@ -122,7 +108,6 @@ import { renderActiveInsightsView as mockRenderActiveInsightsViewInternal } from
 import { renderActivities as mockRenderActivitiesInternal } from '../public/js/activities/renderer.js';
 import {
     handleAddActivity as mockHandleAddActivityInternal,
-    handleEditActivity as mockHandleEditActivityInternal,
     handleDeleteActivity as mockHandleDeleteActivityInternal,
     handleSaveActivityEdit as mockHandleSaveActivityEditInternal
 } from '../public/js/activities/handlers.js';
@@ -135,15 +120,6 @@ import {
 } from '../public/js/tasks/unscheduled-list.js';
 import { maybeShowWhatsNew as mockMaybeShowWhatsNewInternal } from '../public/js/whats-new.js';
 
-const mockPrepareStorage = jest.mocked(mockPrepareStorageInternal);
-const mockInitStorage = jest.mocked(mockInitStorageInternal);
-const mockMigrateDocTypes = jest.mocked(mockMigrateDocTypesInternal);
-const mockPutTasks = jest.mocked(mockPutTasksInternal);
-const mockPutConfig = jest.mocked(mockPutConfigInternal);
-const mockDeleteTasks = jest.mocked(mockDeleteTasksInternal);
-const mockLoadTasksFromStorage = jest.mocked(mockLoadTasksFromStorageInternal);
-const mockLoadActivitiesFromStorage = jest.mocked(mockLoadActivitiesFromStorageInternal);
-const mockLoadConfig = jest.mocked(mockLoadConfigInternal);
 const mockOnSyncStatusChange = jest.mocked(mockOnSyncStatusChangeInternal);
 const mockOnSyncDataChange = jest.mocked(mockOnSyncDataChangeInternal);
 const mockTriggerSync = jest.mocked(mockTriggerSyncInternal);
@@ -158,7 +134,6 @@ const mockSyncTimerFormState = jest.mocked(mockSyncTimerFormStateInternal);
 const mockRenderActiveInsightsView = jest.mocked(mockRenderActiveInsightsViewInternal);
 const mockRenderActivities = jest.mocked(mockRenderActivitiesInternal);
 const mockHandleAddActivity = jest.mocked(mockHandleAddActivityInternal);
-const mockHandleEditActivity = jest.mocked(mockHandleEditActivityInternal);
 const mockHandleDeleteActivity = jest.mocked(mockHandleDeleteActivityInternal);
 const mockHandleSaveActivityEdit = jest.mocked(mockHandleSaveActivityEditInternal);
 const mockMountUnscheduledList = jest.mocked(mockMountUnscheduledListInternal);
@@ -170,14 +145,6 @@ describe('App.js Callback Functions', () => {
     let alertSpy;
     let confirmSpy;
     let deleteTaskSpy;
-
-    // Helper function to initialize the app with given tasks loaded from mock localStorage
-    const setupAppWithTasks = async (tasks) => {
-        // Set up the tasks in localStorage so the app will load them
-        mockLoadTasksFromStorage.mockReturnValue(tasks);
-        // Re-setup the integration environment to ensure proper event delegation
-        await setupIntegrationTestEnvironment(startApp);
-    };
 
     // Utility functions for DOM interactions
     const clickDeleteButton = async (taskIndex) => {
@@ -222,30 +189,13 @@ describe('App.js Callback Functions', () => {
     };
 
     beforeEach(async () => {
-        // Reset DOM and app state
-        document.body.innerHTML = '';
+        resetTaskRoom();
         window.alert = jest.fn();
-        clearLocalStorage();
-        jest.clearAllMocks();
-        resetEventDelegation();
-        mockLoadTasksFromStorage.mockReturnValue([]);
         mockLoadActivitiesFromStorage.mockReturnValue([]);
-        mockLoadConfig.mockResolvedValue(null);
-        mockPutConfig.mockResolvedValue(undefined);
         mockLoadActivitiesState.mockResolvedValue([]);
         mockLoadRunningActivity.mockResolvedValue(null);
         mockGetRunningActivity.mockReturnValue(null);
         mockGetActivityState.mockReturnValue([]);
-        mockRenderActivities.mockClear();
-        mockInitializeTimerUI.mockClear();
-        mockSyncTimerFormState.mockClear();
-        mockRenderActiveInsightsView.mockClear();
-        mockHandleAddActivity.mockClear();
-        mockHandleEditActivity.mockClear();
-        mockHandleDeleteActivity.mockClear();
-        mockHandleSaveActivityEdit.mockClear();
-        mockPrepareStorage.mockClear();
-        mockInitStorage.mockClear();
         updateTaskState([]);
 
         // Clean up any existing spies

@@ -4,9 +4,10 @@
 
 // Integration tests for user confirmation flows and DOM interactions.
 
-import { startApp } from '../public/js/app.js';
+jest.mock('../public/js/storage.js', () => require('../tests/fixtures/room-storage.js'));
+
+import { resetTaskRoom, setupAppWithTasks } from '../tests/fixtures/task-room.js';
 import {
-    setupIntegrationTestEnvironment,
     addTaskDOM,
     updateTaskDOM,
     getRenderedTasksDOM,
@@ -17,30 +18,12 @@ import {
     createTaskWithDateTime
 } from './test-utils.js';
 
-import { resetEventDelegation } from '../public/js/dom-renderer.js';
 import { refreshActiveTaskColor } from '../public/js/tasks/scheduled-renderer.js';
 import * as appCoordinator from '../public/js/app-coordinator.js';
 
 import { extractDateFromDateTime, extractTimeFromDateTime } from '../public/js/utils.js';
 import { COLOR_FAMILIES } from '../public/js/category-colors.js';
 import { getTaxonomySnapshot } from '../public/js/taxonomy/taxonomy-selectors.js';
-
-// Mock storage.js to spy on explicit task deltas
-jest.mock('../public/js/storage.js', () => ({
-    prepareStorage: jest.fn(() => Promise.resolve()),
-    initStorage: jest.fn(() => Promise.resolve()),
-    migrateDocTypes: jest.fn(() => Promise.resolve()),
-    putTasks: jest.fn(() => Promise.resolve({ succeededIds: [] })),
-    putConfig: jest.fn(() => Promise.resolve()),
-    deleteTasks: jest.fn(() => Promise.resolve({ succeededIds: [] })),
-    loadTasks: jest.fn(() => []),
-    loadActivities: jest.fn(() => []),
-    loadConfig: jest.fn(() => Promise.resolve(null)),
-    loadConfigWithConflicts: jest.fn(() =>
-        Promise.resolve({ config: null, conflictRevisions: [] })
-    ),
-    resolveConfigConflicts: jest.fn(() => Promise.resolve(null))
-}));
 
 // Mock sync-manager.js to prevent real sync operations
 jest.mock('../public/js/sync-manager.js', () => ({
@@ -49,24 +32,16 @@ jest.mock('../public/js/sync-manager.js', () => ({
     debouncedSync: jest.fn()
 }));
 import {
-    putTasks as mockPutTasksInternal,
-    putConfig as mockPutConfigInternal,
-    deleteTasks as mockDeleteTasksInternal,
-    loadTasks as mockLoadTasksFromStorageInternal,
-    loadConfig as mockLoadConfigInternal
+    putTasks as mockPutTasks,
+    deleteTasks as mockDeleteTasks,
+    loadTasks as mockLoadTasksFromStorage,
+    loadConfig as mockLoadConfig
 } from '../public/js/storage.js';
 
 // Import task-manager after the mock since it depends on mock storage.js
 import * as taskManager from '../public/js/tasks/manager.js';
 
-const mockPutTasks = jest.mocked(mockPutTasksInternal);
-const mockPutConfig = jest.mocked(mockPutConfigInternal);
-const mockDeleteTasks = jest.mocked(mockDeleteTasksInternal);
-const mockLoadTasksFromStorage = jest.mocked(mockLoadTasksFromStorageInternal);
-const mockLoadConfig = jest.mocked(mockLoadConfigInternal);
-
 async function enableActivitiesAndBoot(tasks = []) {
-    mockLoadTasksFromStorage.mockReturnValue(tasks);
     mockLoadConfig.mockImplementation((configId) =>
         Promise.resolve(
             configId === 'config-settings'
@@ -74,7 +49,7 @@ async function enableActivitiesAndBoot(tasks = []) {
                 : null
         )
     );
-    await setupIntegrationTestEnvironment(startApp);
+    await setupAppWithTasks(tasks);
 }
 
 async function addScheduledTaskWithCategory({
@@ -97,44 +72,21 @@ describe('User Confirmation Flows', () => {
     let alertSpy;
     let confirmSpy;
 
-    beforeEach(async () => {
-        // Reset DOM and app state
-        document.body.innerHTML = '';
-        clearLocalStorage();
-
-        // Reset event delegation state for clean tests
-        resetEventDelegation();
-
-        // Clear mocks
-        jest.clearAllMocks();
-        mockLoadTasksFromStorage.mockReturnValue([]); // Default to loading no tasks
-        mockLoadConfig.mockResolvedValue(null);
-        mockPutConfig.mockResolvedValue(undefined);
-
-        // Note: Removed updateTaskState call - let the app handle task loading naturally
-
-        // Ensure clean spy state - restore any existing spies first
-        if (alertSpy) {
-            alertSpy.mockRestore();
-            alertSpy = undefined;
-        }
-        if (confirmSpy) {
-            confirmSpy.mockRestore();
-            confirmSpy = undefined;
-        }
-    });
+    beforeEach(resetTaskRoom);
 
     afterEach(() => {
-        if (alertSpy) {
-            alertSpy.mockRestore();
-            alertSpy = undefined;
-        }
-        if (confirmSpy) {
-            confirmSpy.mockRestore();
-            confirmSpy = undefined;
-        }
+        alertSpy?.mockRestore();
+        confirmSpy?.mockRestore();
         clearLocalStorage();
     });
+
+    async function setupConfirmationRoom(tasks) {
+        await setupAppWithTasks(tasks);
+        alertSpy = jest.spyOn(window, 'alert').mockImplementation(() => {});
+        confirmSpy = jest.spyOn(window, 'confirm');
+        mockPutTasks.mockClear();
+        mockDeleteTasks.mockClear();
+    }
 
     describe('Add Task with Reschedule Confirmation', () => {
         const withFixedNow = async (isoDateTime, fn) => {
@@ -164,34 +116,8 @@ describe('User Confirmation Flows', () => {
                 date: fixedDate
             });
 
-        const setupInitialStateAndApp = async () => {
-            // Clear any existing DOM content first
-            document.body.innerHTML = '';
-            clearLocalStorage();
-
-            // Get a fresh copy of the initial task for this test
-            const initialTask = getInitialTask();
-
-            // Set up the mock to return the initial task when loadTasks is called
-            mockLoadTasksFromStorage.mockReturnValue([initialTask]);
-
-            // Set up the integration test environment (this will call loadTasks)
-            await setupIntegrationTestEnvironment(startApp);
-
-            // Ensure any existing spies are cleaned up before creating new ones
-            if (alertSpy) alertSpy.mockRestore();
-            if (confirmSpy) confirmSpy.mockRestore();
-
-            // Set up fresh spies after the environment is initialized
-            alertSpy = jest.spyOn(window, 'alert').mockImplementation(() => {});
-            confirmSpy = jest.spyOn(window, 'confirm');
-            mockPutTasks.mockClear();
-            mockPutTasks.mockClear();
-            mockDeleteTasks.mockClear();
-        };
-
         test('User confirms reschedule: future overlap triggers reschedule flow', async () => {
-            await setupInitialStateAndApp();
+            await setupConfirmationRoom([getInitialTask()]);
             await withFixedNow('2026-03-11T20:00:00', async () => {
                 confirmSpy.mockReturnValueOnce(true);
 
@@ -240,7 +166,7 @@ describe('User Confirmation Flows', () => {
         });
 
         test('User confirms reschedule: past overlap triggers adjust-running flow', async () => {
-            await setupInitialStateAndApp();
+            await setupConfirmationRoom([getInitialTask()]);
             await withFixedNow('2026-03-11T23:00:00', async () => {
                 confirmSpy.mockReturnValueOnce(true);
 
@@ -289,7 +215,7 @@ describe('User Confirmation Flows', () => {
         });
 
         test('User denies reschedule: overlapping task not added', async () => {
-            await setupInitialStateAndApp();
+            await setupConfirmationRoom([getInitialTask()]);
 
             await withFixedNow('2026-03-11T20:00:00', async () => {
                 confirmSpy.mockReturnValueOnce(false);
@@ -339,30 +265,8 @@ describe('User Confirmation Flows', () => {
                 locked: false
             });
 
-        const setupInitialStateAndApp = async () => {
-            // Get fresh copies of the tasks for this test
-            const taskAData = getTaskAData();
-            const taskBData = getTaskBData();
-
-            document.body.innerHTML = '';
-            clearLocalStorage();
-
-            mockLoadTasksFromStorage.mockReturnValue([taskAData, taskBData]);
-            await setupIntegrationTestEnvironment(startApp);
-
-            // Ensure any existing spies are cleaned up before creating new ones
-            if (alertSpy) alertSpy.mockRestore();
-            if (confirmSpy) confirmSpy.mockRestore();
-
-            alertSpy = jest.spyOn(window, 'alert').mockImplementation(() => {});
-            confirmSpy = jest.spyOn(window, 'confirm');
-            mockPutTasks.mockClear();
-            mockPutTasks.mockClear();
-            mockDeleteTasks.mockClear();
-        };
-
         test('User confirms update reschedule: task updated and other tasks shifted', async () => {
-            await setupInitialStateAndApp();
+            await setupConfirmationRoom([getTaskAData(), getTaskBData()]);
 
             // Confirm the reschedule
             confirmSpy.mockReturnValueOnce(true);
@@ -403,7 +307,7 @@ describe('User Confirmation Flows', () => {
         });
 
         test('User denies update reschedule: edit cancelled, tasks unchanged', async () => {
-            await setupInitialStateAndApp();
+            await setupConfirmationRoom([getTaskAData(), getTaskBData()]);
 
             // Deny the reschedule
             confirmSpy.mockReturnValueOnce(false);
@@ -468,20 +372,7 @@ describe('User Confirmation Flows', () => {
                     locked: true
                 });
 
-            document.body.innerHTML = '';
-            clearLocalStorage();
-
-            mockLoadTasksFromStorage.mockReturnValue([getUnlockedTaskA(), getLockedTask()]);
-            await setupIntegrationTestEnvironment(startApp);
-
-            if (alertSpy) alertSpy.mockRestore();
-            if (confirmSpy) confirmSpy.mockRestore();
-
-            alertSpy = jest.spyOn(window, 'alert').mockImplementation(() => {});
-            confirmSpy = jest.spyOn(window, 'confirm');
-            mockPutTasks.mockClear();
-            mockPutTasks.mockClear();
-            mockDeleteTasks.mockClear();
+            await setupConfirmationRoom([getUnlockedTaskA(), getLockedTask()]);
 
             // Confirm the reschedule
             confirmSpy.mockReturnValueOnce(true);
@@ -544,29 +435,8 @@ describe('User Confirmation Flows', () => {
                 locked: false
             });
 
-        const setupInitialStateAndApp = async (initialTasks = []) => {
-            document.body.innerHTML = '';
-            clearLocalStorage();
-
-            // Set up the mock to return the initial tasks when loadTasks is called
-            mockLoadTasksFromStorage.mockReturnValue(initialTasks);
-
-            await setupIntegrationTestEnvironment(startApp);
-
-            // Ensure any existing spies are cleaned up before creating new ones
-            if (alertSpy) alertSpy.mockRestore();
-            if (confirmSpy) confirmSpy.mockRestore();
-
-            // Set up fresh spies after the environment is initialized
-            alertSpy = jest.spyOn(window, 'alert').mockImplementation(() => {});
-            confirmSpy = jest.spyOn(window, 'confirm');
-            mockPutTasks.mockClear();
-            mockPutTasks.mockClear();
-            mockDeleteTasks.mockClear();
-        };
-
         test('User confirms schedule update: Task completed late, time updated, subsequent task shifted', async () => {
-            await setupInitialStateAndApp([getTaskToComplete(), getSubsequentTask()]);
+            await setupConfirmationRoom([getTaskToComplete(), getSubsequentTask()]);
             setCurrentTimeInDOM('10:30 AM');
             confirmSpy.mockReturnValueOnce(true);
             const onTaskCompletedSpy = jest.spyOn(appCoordinator, 'onTaskCompleted');
@@ -621,7 +491,7 @@ describe('User Confirmation Flows', () => {
         });
 
         test('User denies schedule update: Task completed, original time preserved, subsequent task not shifted', async () => {
-            await setupInitialStateAndApp([getTaskToComplete(), getSubsequentTask()]);
+            await setupConfirmationRoom([getTaskToComplete(), getSubsequentTask()]);
             setCurrentTimeInDOM('10:30 AM');
             confirmSpy.mockReturnValueOnce(false);
 
@@ -657,7 +527,7 @@ describe('User Confirmation Flows', () => {
         });
 
         test('Start time field is force updated after confirming late completion with schedule change', async () => {
-            await setupInitialStateAndApp([getTaskToComplete(), getSubsequentTask()]);
+            await setupConfirmationRoom([getTaskToComplete(), getSubsequentTask()]);
 
             // Mock specific utility functions instead of the entire Date system
             const mockCurrentTime = '10:30';
@@ -728,7 +598,7 @@ describe('User Confirmation Flows', () => {
                 status: 'incomplete'
             });
 
-            await setupInitialStateAndApp([
+            await setupConfirmationRoom([
                 taskToComplete,
                 shiftableTask,
                 lockedTask,
@@ -778,35 +648,8 @@ describe('User Confirmation Flows', () => {
     });
 
     describe('Clear Schedule Default Action', () => {
-        const setupInitialStateAndApp = async (initialTasks = []) => {
-            document.body.innerHTML = '';
-            clearLocalStorage();
-
-            // Set up the mock to return the initial tasks when loadTasks is called
-            mockLoadTasksFromStorage.mockReturnValue(initialTasks);
-
-            // Save tasks to localStorage for the app to load
-            if (window.localStorage) {
-                window.localStorage.setItem('tasks', JSON.stringify(initialTasks));
-            }
-
-            // Set up the integration test environment (this will call loadTasks)
-            await setupIntegrationTestEnvironment(startApp);
-
-            // Ensure any existing spies are cleaned up before creating new ones
-            if (alertSpy) alertSpy.mockRestore();
-            if (confirmSpy) confirmSpy.mockRestore();
-
-            // Set up fresh spies after the environment is initialized
-            alertSpy = jest.spyOn(window, 'alert').mockImplementation(() => {});
-            confirmSpy = jest.spyOn(window, 'confirm');
-            mockPutTasks.mockClear();
-            mockPutTasks.mockClear();
-            mockDeleteTasks.mockClear();
-        };
-
         test('User confirms clear schedule: scheduled tasks are removed', async () => {
-            await setupInitialStateAndApp([
+            await setupConfirmationRoom([
                 createTaskWithDateTime({
                     description: 'Task 1',
                     startTime: '09:00',
@@ -842,7 +685,7 @@ describe('User Confirmation Flows', () => {
         });
 
         test('User denies clear schedule: tasks remain unchanged', async () => {
-            await setupInitialStateAndApp([
+            await setupConfirmationRoom([
                 createTaskWithDateTime({
                     description: 'Task 1',
                     startTime: '09:00',
@@ -868,21 +711,11 @@ describe('User Confirmation Flows', () => {
         });
 
         test('Clear Schedule button does nothing if no scheduled tasks exist', async () => {
-            // No initial tasks setup, so localStorage is empty, mockLoadTasksFromStorage returns [] by default
-            await setupIntegrationTestEnvironment(startApp); // Re-init with empty
-
-            // Ensure any existing spies are cleaned up before creating new ones
-            if (alertSpy) alertSpy.mockRestore();
-            if (confirmSpy) confirmSpy.mockRestore();
-
-            alertSpy = jest.spyOn(window, 'alert').mockImplementation(() => {});
-            confirmSpy = jest.spyOn(window, 'confirm').mockReturnValue(true); // User confirms
+            await setupConfirmationRoom([]);
+            confirmSpy.mockReturnValue(true);
             const toastSpy = jest
                 .spyOn(require('../public/js/toast-manager.js'), 'showToast')
                 .mockImplementation(() => {});
-            mockPutTasks.mockClear();
-            mockPutTasks.mockClear();
-            mockDeleteTasks.mockClear();
 
             await clickClearScheduleButton();
 
@@ -896,7 +729,7 @@ describe('User Confirmation Flows', () => {
         });
 
         test('Start time field is reset after scheduled tasks are cleared', async () => {
-            await setupInitialStateAndApp([
+            await setupConfirmationRoom([
                 createTaskWithDateTime({
                     description: 'Task 1',
                     startTime: '09:00',
@@ -942,33 +775,6 @@ describe('User Confirmation Flows', () => {
     });
 
     describe('Late Task Warning Feature', () => {
-        const setupInitialStateAndApp = async (initialTasks = []) => {
-            document.body.innerHTML = '';
-            clearLocalStorage();
-
-            // Set up the mock to return the initial tasks when loadTasks is called
-            mockLoadTasksFromStorage.mockReturnValue(initialTasks);
-
-            // Save tasks to localStorage for the app to load
-            if (window.localStorage) {
-                window.localStorage.setItem('tasks', JSON.stringify(initialTasks));
-            }
-
-            // Set up the integration test environment (this will call loadTasks)
-            await setupIntegrationTestEnvironment(startApp);
-
-            // Ensure any existing spies are cleaned up before creating new ones
-            if (alertSpy) alertSpy.mockRestore();
-            if (confirmSpy) confirmSpy.mockRestore();
-
-            // Set up fresh spies after the environment is initialized
-            alertSpy = jest.spyOn(window, 'alert').mockImplementation(() => {});
-            confirmSpy = jest.spyOn(window, 'confirm');
-            mockPutTasks.mockClear();
-            mockPutTasks.mockClear();
-            mockDeleteTasks.mockClear();
-        };
-
         test('Active task color changes from green to yellow when it becomes late', async () => {
             const date = extractDateFromDateTime(new Date());
             const activeTask = createTaskWithDateTime({
@@ -991,7 +797,7 @@ describe('User Confirmation Flows', () => {
                 date
             });
 
-            await setupInitialStateAndApp([completedTask, activeTask]);
+            await setupConfirmationRoom([completedTask, activeTask]);
 
             const activeTaskElement = Array.from(
                 document.querySelectorAll('#scheduled-task-list [data-task-id]')
@@ -1082,7 +888,7 @@ describe('User Confirmation Flows', () => {
                 confirmingDelete: false
             });
 
-            await setupInitialStateAndApp([completedTask1, completedTask2]);
+            await setupConfirmationRoom([completedTask1, completedTask2]);
 
             // Trigger the refreshActiveTaskColor function
             if (typeof refreshActiveTaskColor === 'function') {
@@ -1129,7 +935,7 @@ describe('User Confirmation Flows', () => {
                 confirmingDelete: false
             });
 
-            await setupInitialStateAndApp([completedTask1, completedTask2]);
+            await setupConfirmationRoom([completedTask1, completedTask2]);
 
             // Test that the refreshActiveTaskColor function works with no active tasks
             // Function should exist and be callable even with no active tasks
@@ -1170,7 +976,7 @@ describe('User Confirmation Flows', () => {
                 confirmingDelete: false
             });
 
-            await setupInitialStateAndApp([futureTask]);
+            await setupConfirmationRoom([futureTask]);
 
             // Find the task element
             const futureTaskElement = document.querySelector(
@@ -1218,15 +1024,7 @@ describe('User Confirmation Flows', () => {
 });
 
 describe('Phase 3.5 Taxonomy Integration', () => {
-    beforeEach(async () => {
-        document.body.innerHTML = '';
-        clearLocalStorage();
-        resetEventDelegation();
-        jest.clearAllMocks();
-        mockLoadTasksFromStorage.mockReturnValue([]);
-        mockLoadConfig.mockResolvedValue(null);
-        mockPutConfig.mockResolvedValue(undefined);
-    });
+    beforeEach(resetTaskRoom);
 
     afterEach(() => {
         clearLocalStorage();
