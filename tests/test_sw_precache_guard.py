@@ -95,3 +95,24 @@ def test_sw_precache_version_is_independent_of_svg_line_endings(tmp_path):
 def test_social_preview_is_not_part_of_the_offline_app_shell():
     precache = (REPO_ROOT / "public" / "sw-precache.js").read_text(encoding="utf-8")
     assert '"/og-image.png"' not in precache
+
+
+def test_cache_version_distinguishes_where_an_asset_name_ends_and_its_contents_begin(tmp_path):
+    from itertools import product
+
+    scripts = tmp_path / "scripts"
+    public = tmp_path / "public"
+    scripts.mkdir()
+    public.mkdir()
+    generator = scripts / "generate-sw-precache.mjs"
+    shutil.copy2(REPO_ROOT / "scripts" / generator.name, generator)
+    versions = {}
+    for name, contents in product(["a", "ab", "abc"], ["", "b", "bc", "c"]):
+        asset = public / name
+        asset.write_text(contents, encoding="utf-8")
+        subprocess.run(["node", str(generator)], cwd=tmp_path, check=True, capture_output=True)
+        manifest = (public / "sw-precache.js").read_text(encoding="utf-8")
+        version = next(line for line in manifest.splitlines() if line.startswith("const PRECACHE_VERSION"))
+        assert version not in versions, (versions.get(version), (name, contents))
+        versions[version] = (name, contents)
+        asset.unlink()
