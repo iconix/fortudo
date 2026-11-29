@@ -4,6 +4,7 @@
 
 // Integration tests for user confirmation flows and DOM interactions.
 
+import { startApp } from '../public/js/app.js';
 import {
     setupIntegrationTestEnvironment,
     addTaskDOM,
@@ -73,9 +74,7 @@ async function enableActivitiesAndBoot(tasks = []) {
                 : null
         )
     );
-    await setupIntegrationTestEnvironment();
-    document.dispatchEvent(new Event('DOMContentLoaded', { bubbles: true }));
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await setupIntegrationTestEnvironment(startApp);
 }
 
 async function addScheduledTaskWithCategory({
@@ -177,7 +176,7 @@ describe('User Confirmation Flows', () => {
             mockLoadTasksFromStorage.mockReturnValue([initialTask]);
 
             // Set up the integration test environment (this will call loadTasks)
-            await setupIntegrationTestEnvironment();
+            await setupIntegrationTestEnvironment(startApp);
 
             // Ensure any existing spies are cleaned up before creating new ones
             if (alertSpy) alertSpy.mockRestore();
@@ -349,7 +348,7 @@ describe('User Confirmation Flows', () => {
             clearLocalStorage();
 
             mockLoadTasksFromStorage.mockReturnValue([taskAData, taskBData]);
-            await setupIntegrationTestEnvironment();
+            await setupIntegrationTestEnvironment(startApp);
 
             // Ensure any existing spies are cleaned up before creating new ones
             if (alertSpy) alertSpy.mockRestore();
@@ -473,7 +472,7 @@ describe('User Confirmation Flows', () => {
             clearLocalStorage();
 
             mockLoadTasksFromStorage.mockReturnValue([getUnlockedTaskA(), getLockedTask()]);
-            await setupIntegrationTestEnvironment();
+            await setupIntegrationTestEnvironment(startApp);
 
             if (alertSpy) alertSpy.mockRestore();
             if (confirmSpy) confirmSpy.mockRestore();
@@ -552,7 +551,7 @@ describe('User Confirmation Flows', () => {
             // Set up the mock to return the initial tasks when loadTasks is called
             mockLoadTasksFromStorage.mockReturnValue(initialTasks);
 
-            await setupIntegrationTestEnvironment();
+            await setupIntegrationTestEnvironment(startApp);
 
             // Ensure any existing spies are cleaned up before creating new ones
             if (alertSpy) alertSpy.mockRestore();
@@ -792,7 +791,7 @@ describe('User Confirmation Flows', () => {
             }
 
             // Set up the integration test environment (this will call loadTasks)
-            await setupIntegrationTestEnvironment();
+            await setupIntegrationTestEnvironment(startApp);
 
             // Ensure any existing spies are cleaned up before creating new ones
             if (alertSpy) alertSpy.mockRestore();
@@ -870,7 +869,7 @@ describe('User Confirmation Flows', () => {
 
         test('Clear Schedule button does nothing if no scheduled tasks exist', async () => {
             // No initial tasks setup, so localStorage is empty, mockLoadTasksFromStorage returns [] by default
-            await setupIntegrationTestEnvironment(); // Re-init with empty
+            await setupIntegrationTestEnvironment(startApp); // Re-init with empty
 
             // Ensure any existing spies are cleaned up before creating new ones
             if (alertSpy) alertSpy.mockRestore();
@@ -956,7 +955,7 @@ describe('User Confirmation Flows', () => {
             }
 
             // Set up the integration test environment (this will call loadTasks)
-            await setupIntegrationTestEnvironment();
+            await setupIntegrationTestEnvironment(startApp);
 
             // Ensure any existing spies are cleaned up before creating new ones
             if (alertSpy) alertSpy.mockRestore();

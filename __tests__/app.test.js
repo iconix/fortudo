@@ -2,6 +2,7 @@
  * @jest-environment jsdom
  */
 
+import { startApp } from '../public/js/app.js';
 import {
     setupIntegrationTestEnvironment,
     getRenderedTasksDOM,
@@ -175,7 +176,7 @@ describe('App.js Callback Functions', () => {
         // Set up the tasks in localStorage so the app will load them
         mockLoadTasksFromStorage.mockReturnValue(tasks);
         // Re-setup the integration environment to ensure proper event delegation
-        await setupIntegrationTestEnvironment();
+        await setupIntegrationTestEnvironment(startApp);
     };
 
     // Utility functions for DOM interactions
@@ -267,14 +268,39 @@ describe('App.js Callback Functions', () => {
 
     test('updates the copyright footer year when the app starts', async () => {
         await setupAppWithTasks([]);
-        document.body.insertAdjacentHTML('beforeend', '<span id="copyright-year">1999</span>');
-
-        document.dispatchEvent(new Event('DOMContentLoaded', { bubbles: true }));
-        await new Promise((resolve) => setTimeout(resolve, 0));
-
         expect(document.getElementById('copyright-year').textContent).toBe(
             String(new Date().getFullYear())
         );
+    });
+
+    test('startup stays pending until storage preparation finishes', async () => {
+        jest.useFakeTimers();
+        let releaseStorage;
+        const storage = new Promise((resolve) => {
+            releaseStorage = resolve;
+        });
+        const preparing = new Promise((resolve) => {
+            mockPrepareStorage.mockImplementationOnce(() => {
+                resolve();
+                return storage;
+            });
+        });
+        let finished = false;
+        const boot = setupAppWithTasks([]).then(() => {
+            finished = true;
+        });
+        try {
+            await preparing;
+            await jest.advanceTimersByTimeAsync(100);
+            expect(finished).toBe(false);
+            expect(mockMountUnscheduledList).not.toHaveBeenCalled();
+            releaseStorage();
+            await boot;
+            expect(mockMountUnscheduledList).toHaveBeenCalledTimes(1);
+        } finally {
+            releaseStorage();
+            jest.useRealTimers();
+        }
     });
 
     describe('Unscheduled list seam wiring', () => {
@@ -949,8 +975,7 @@ describe('App.js Callback Functions', () => {
         test('shows and populates the category dropdown with flattened taxonomy options when Activities are enabled', async () => {
             await setupAppWithTasks([]);
             localStorage.setItem('fortudo-activities-enabled', 'true');
-            document.dispatchEvent(new Event('DOMContentLoaded', { bubbles: true }));
-            await new Promise((resolve) => setTimeout(resolve, 50));
+            await startApp();
 
             const categoryRow = document.getElementById('category-dropdown-row');
             const categorySelect = document.getElementById('category-select');
@@ -966,8 +991,7 @@ describe('App.js Callback Functions', () => {
         test('settings taxonomy changes refresh the add-task dropdown live', async () => {
             await setupAppWithTasks([]);
             localStorage.setItem('fortudo-activities-enabled', 'true');
-            document.dispatchEvent(new Event('DOMContentLoaded', { bubbles: true }));
-            await new Promise((resolve) => setTimeout(resolve, 50));
+            await startApp();
 
             const toastSpy = jest
                 .spyOn(require('../public/js/toast-manager.js'), 'showToast')
@@ -1005,8 +1029,7 @@ describe('App.js Callback Functions', () => {
 
             await setupAppWithTasks([taskWithCategory]);
             localStorage.setItem('fortudo-activities-enabled', 'true');
-            document.dispatchEvent(new Event('DOMContentLoaded', { bubbles: true }));
-            await new Promise((resolve) => setTimeout(resolve, 50));
+            await startApp();
 
             let badge = document.querySelector('#scheduled-task-list .category-badge');
             expect(badge).not.toBeNull();
@@ -1034,8 +1057,7 @@ describe('App.js Callback Functions', () => {
         test('settings taxonomy changes do not overwrite an in-progress start-time draft', async () => {
             await setupAppWithTasks([]);
             localStorage.setItem('fortudo-activities-enabled', 'true');
-            document.dispatchEvent(new Event('DOMContentLoaded', { bubbles: true }));
-            await new Promise((resolve) => setTimeout(resolve, 50));
+            await startApp();
 
             const startTimeInput = document.querySelector('input[name="start-time"]');
             startTimeInput.value = '13:45';
@@ -1906,7 +1928,7 @@ describe('App.js Callback Functions', () => {
                 const consoleSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
 
                 // Set up environment first
-                await setupIntegrationTestEnvironment();
+                await setupIntegrationTestEnvironment(startApp);
 
                 // Then remove key DOM elements to test error handling
                 const taskForm = getTaskFormElement();
@@ -2154,7 +2176,7 @@ describe('App.js Callback Functions', () => {
                         duration: 60
                     })
                 ]);
-                await setupIntegrationTestEnvironment();
+                await setupIntegrationTestEnvironment(startApp);
 
                 mockLoadTasksFromStorage.mockReturnValue([
                     createTaskWithDateTime({
@@ -2164,13 +2186,7 @@ describe('App.js Callback Functions', () => {
                     })
                 ]);
                 localStorage.setItem('fortudo-active-room', 'test-room-2');
-                document.dispatchEvent(
-                    new Event('DOMContentLoaded', {
-                        bubbles: true,
-                        cancelable: true
-                    })
-                );
-                await new Promise((resolve) => setTimeout(resolve, 50));
+                await startApp();
 
                 expect(unsubscribeFirst).toHaveBeenCalledTimes(1);
                 expect(unsubscribeSecond).not.toHaveBeenCalled();
@@ -2621,10 +2637,8 @@ describe('Room Entry Screen delegation', () => {
             configurable: true
         });
 
-        await import('../public/js/app.js');
         const event = new Event('DOMContentLoaded', { bubbles: true, cancelable: true });
         document.dispatchEvent(event);
-        await new Promise((resolve) => setTimeout(resolve, 50));
 
         // Room entry screen should be visible (delegation to room-ui-handler)
         const roomEntryScreen = document.getElementById('room-entry-screen');
