@@ -230,24 +230,17 @@ function clearLocalStorage() {
 }
 
 // DOM Interaction Helpers (minimal viable set, can be expanded)
-async function addTaskDOM(description, startTime, durationHours = '0', durationMinutes = '30') {
+function fillTaskForm(description, startTime, durationHours, durationMinutes) {
     const form = document.getElementById('task-form');
-    if (!form) throw new Error('Task form not found');
+    form.elements.namedItem('description').value = description;
+    form.elements.namedItem('start-time').value = startTime;
+    form.elements.namedItem('duration-hours').value = durationHours;
+    form.elements.namedItem('duration-minutes').value = durationMinutes;
+    return form;
+}
 
-    // Use querySelector with name attributes instead of getElementById
-    const descInput = form.querySelector('input[name="description"]');
-    const startTimeInput = form.querySelector('input[name="start-time"]');
-    const durationHoursInput = form.querySelector('input[name="duration-hours"]');
-    const durationMinutesInput = form.querySelector('input[name="duration-minutes"]');
-
-    if (descInput && descInput instanceof HTMLInputElement) descInput.value = description;
-    if (startTimeInput && startTimeInput instanceof HTMLInputElement)
-        startTimeInput.value = startTime;
-    if (durationHoursInput && durationHoursInput instanceof HTMLInputElement)
-        durationHoursInput.value = durationHours;
-    if (durationMinutesInput && durationMinutesInput instanceof HTMLInputElement)
-        durationMinutesInput.value = durationMinutes;
-
+async function addTaskDOM(description, startTime, durationHours = '0', durationMinutes = '30') {
+    const form = fillTaskForm(description, startTime, durationHours, durationMinutes);
     form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
     await new Promise((resolve) => setTimeout(resolve, 0)); // Allow DOM updates
 }
@@ -479,7 +472,13 @@ function createTaskWithDateTime({
     };
 }
 
+function scheduledTask(description, startTime, duration, options = {}) {
+    return createTaskWithDateTime({ description, startTime, duration, ...options });
+}
+
 export {
+    fillTaskForm,
+    scheduledTask,
     createTaskWithDateTime,
     calculateDurationMidnightAware,
     setupDOM,

@@ -15,7 +15,7 @@ import {
     clickCompleteCheckbox,
     clickClearScheduleButton,
     setCurrentTimeInDOM,
-    createTaskWithDateTime
+    scheduledTask
 } from './test-utils.js';
 
 import { refreshActiveTaskColor } from '../public/js/tasks/scheduled-renderer.js';
@@ -105,16 +105,7 @@ describe('User Confirmation Flows', () => {
 
         // Use future times (21:00+) to avoid triggering adjust-running-task check
         const getInitialTask = () =>
-            createTaskWithDateTime({
-                description: 'Initial Task',
-                startTime: '21:00',
-                duration: 60,
-                status: 'incomplete',
-                editing: false,
-                confirmingDelete: false,
-                locked: false,
-                date: fixedDate
-            });
+            scheduledTask('Initial Task', '21:00', 60, { date: fixedDate });
 
         test('User confirms reschedule: future overlap triggers reschedule flow', async () => {
             await setupConfirmationRoom([getInitialTask()]);
@@ -244,26 +235,8 @@ describe('User Confirmation Flows', () => {
 
     describe('Update Task with Reschedule Confirmation', () => {
         // Use future times (21:00+) to avoid triggering adjust-running-task check
-        const getTaskAData = () =>
-            createTaskWithDateTime({
-                description: 'Task A',
-                startTime: '21:00',
-                duration: 60,
-                status: 'incomplete',
-                editing: false,
-                confirmingDelete: false,
-                locked: false
-            });
-        const getTaskBData = () =>
-            createTaskWithDateTime({
-                description: 'Task B',
-                startTime: '22:00',
-                duration: 60,
-                status: 'incomplete',
-                editing: false,
-                confirmingDelete: false,
-                locked: false
-            });
+        const getTaskAData = () => scheduledTask('Task A', '21:00', 60);
+        const getTaskBData = () => scheduledTask('Task B', '22:00', 60);
 
         test('User confirms update reschedule: task updated and other tasks shifted', async () => {
             await setupConfirmationRoom([getTaskAData(), getTaskBData()]);
@@ -351,26 +324,8 @@ describe('User Confirmation Flows', () => {
 
         test('User confirms moving a locked task: locked task moved, overlapping unlocked tasks shifted', async () => {
             // Setup with a locked task and unlocked tasks (user's bug scenario)
-            const getUnlockedTaskA = () =>
-                createTaskWithDateTime({
-                    description: 'Unlocked Task A',
-                    startTime: '21:00',
-                    duration: 60, // 21:00-22:00
-                    status: 'incomplete',
-                    editing: false,
-                    confirmingDelete: false,
-                    locked: false
-                });
-            const getLockedTask = () =>
-                createTaskWithDateTime({
-                    description: 'Locked Task',
-                    startTime: '22:30',
-                    duration: 60, // 22:30-23:30
-                    status: 'incomplete',
-                    editing: false,
-                    confirmingDelete: false,
-                    locked: true
-                });
+            const getUnlockedTaskA = () => scheduledTask('Unlocked Task A', '21:00', 60);
+            const getLockedTask = () => scheduledTask('Locked Task', '22:30', 60, { locked: true });
 
             await setupConfirmationRoom([getUnlockedTaskA(), getLockedTask()]);
 
@@ -414,26 +369,8 @@ describe('User Confirmation Flows', () => {
     });
 
     describe('Complete Task Late with Schedule Update Confirmation', () => {
-        const getTaskToComplete = () =>
-            createTaskWithDateTime({
-                description: 'Task To Complete',
-                startTime: '09:00',
-                duration: 60,
-                status: 'incomplete',
-                editing: false,
-                confirmingDelete: false,
-                locked: false
-            });
-        const getSubsequentTask = () =>
-            createTaskWithDateTime({
-                description: 'Subsequent Task',
-                startTime: '10:00',
-                duration: 30,
-                status: 'incomplete',
-                editing: false,
-                confirmingDelete: false,
-                locked: false
-            });
+        const getTaskToComplete = () => scheduledTask('Task To Complete', '09:00', 60);
+        const getSubsequentTask = () => scheduledTask('Subsequent Task', '10:00', 30);
 
         test('User confirms schedule update: Task completed late, time updated, subsequent task shifted', async () => {
             await setupConfirmationRoom([getTaskToComplete(), getSubsequentTask()]);
@@ -572,31 +509,10 @@ describe('User Confirmation Flows', () => {
         test('Late completion flows around locked tasks instead of failing', async () => {
             // Scenario: Completing a task late would push subsequent tasks into a locked task
             // The reschedule should flow around the locked task
-            const taskToComplete = createTaskWithDateTime({
-                description: 'Task To Complete',
-                startTime: '09:00',
-                duration: 60, // 9:00-10:00
-                status: 'incomplete'
-            });
-            const shiftableTask = createTaskWithDateTime({
-                description: 'Shiftable Task',
-                startTime: '10:00',
-                duration: 60, // 10:00-11:00, will be pushed
-                status: 'incomplete'
-            });
-            const lockedTask = createTaskWithDateTime({
-                description: 'Locked Meeting',
-                startTime: '11:00',
-                duration: 60, // 11:00-12:00, locked - can't be moved
-                status: 'incomplete',
-                locked: true
-            });
-            const afterLockedTask = createTaskWithDateTime({
-                description: 'After Locked',
-                startTime: '12:00',
-                duration: 30, // 12:00-12:30
-                status: 'incomplete'
-            });
+            const taskToComplete = scheduledTask('Task To Complete', '09:00', 60);
+            const shiftableTask = scheduledTask('Shiftable Task', '10:00', 60);
+            const lockedTask = scheduledTask('Locked Meeting', '11:00', 60, { locked: true });
+            const afterLockedTask = scheduledTask('After Locked', '12:00', 30);
 
             await setupConfirmationRoom([
                 taskToComplete,
@@ -650,16 +566,8 @@ describe('User Confirmation Flows', () => {
     describe('Clear Schedule Default Action', () => {
         test('User confirms clear schedule: scheduled tasks are removed', async () => {
             await setupConfirmationRoom([
-                createTaskWithDateTime({
-                    description: 'Task 1',
-                    startTime: '09:00',
-                    duration: 60
-                }),
-                createTaskWithDateTime({
-                    description: 'Task 2',
-                    startTime: '10:00',
-                    duration: 30
-                })
+                scheduledTask('Task 1', '09:00', 60),
+                scheduledTask('Task 2', '10:00', 30)
             ]);
             confirmSpy.mockReturnValueOnce(true);
             const onScheduledTasksClearedSpy = jest.spyOn(
@@ -686,16 +594,8 @@ describe('User Confirmation Flows', () => {
 
         test('User denies clear schedule: tasks remain unchanged', async () => {
             await setupConfirmationRoom([
-                createTaskWithDateTime({
-                    description: 'Task 1',
-                    startTime: '09:00',
-                    duration: 60
-                }),
-                createTaskWithDateTime({
-                    description: 'Task 2',
-                    startTime: '10:00',
-                    duration: 30
-                })
+                scheduledTask('Task 1', '09:00', 60),
+                scheduledTask('Task 2', '10:00', 30)
             ]);
             confirmSpy.mockReturnValueOnce(false);
 
@@ -730,16 +630,8 @@ describe('User Confirmation Flows', () => {
 
         test('Start time field is reset after scheduled tasks are cleared', async () => {
             await setupConfirmationRoom([
-                createTaskWithDateTime({
-                    description: 'Task 1',
-                    startTime: '09:00',
-                    duration: 60
-                }),
-                createTaskWithDateTime({
-                    description: 'Task 2',
-                    startTime: '10:00',
-                    duration: 30
-                })
+                scheduledTask('Task 1', '09:00', 60),
+                scheduledTask('Task 2', '10:00', 30)
             ]);
             confirmSpy.mockReturnValueOnce(true);
 
@@ -777,23 +669,10 @@ describe('User Confirmation Flows', () => {
     describe('Late Task Warning Feature', () => {
         test('Active task color changes from green to yellow when it becomes late', async () => {
             const date = extractDateFromDateTime(new Date());
-            const activeTask = createTaskWithDateTime({
-                description: 'Active Task',
-                startTime: '13:30',
-                duration: 60,
-                status: 'incomplete',
-                editing: false,
-                confirmingDelete: false,
-                date
-            });
+            const activeTask = scheduledTask('Active Task', '13:30', 60, { date });
 
-            const completedTask = createTaskWithDateTime({
-                description: 'Completed Task',
-                startTime: '12:00',
-                duration: 60,
+            const completedTask = scheduledTask('Completed Task', '12:00', 60, {
                 status: 'completed',
-                editing: false,
-                confirmingDelete: false,
                 date
             });
 
@@ -870,22 +749,12 @@ describe('User Confirmation Flows', () => {
         });
 
         test('No active task styling when all tasks are completed', async () => {
-            const completedTask1 = createTaskWithDateTime({
-                description: 'Completed Task 1',
-                startTime: '12:00',
-                duration: 60,
-                status: 'completed',
-                editing: false,
-                confirmingDelete: false
+            const completedTask1 = scheduledTask('Completed Task 1', '12:00', 60, {
+                status: 'completed'
             });
 
-            const completedTask2 = createTaskWithDateTime({
-                description: 'Completed Task 2',
-                startTime: '13:00',
-                duration: 60,
-                status: 'completed',
-                editing: false,
-                confirmingDelete: false
+            const completedTask2 = scheduledTask('Completed Task 2', '13:00', 60, {
+                status: 'completed'
             });
 
             await setupConfirmationRoom([completedTask1, completedTask2]);
@@ -917,22 +786,12 @@ describe('User Confirmation Flows', () => {
         });
 
         test('refreshActiveTaskColor handles completed tasks correctly', async () => {
-            const completedTask1 = createTaskWithDateTime({
-                description: 'Completed Task 1',
-                startTime: '12:00',
-                duration: 60,
-                status: 'completed',
-                editing: false,
-                confirmingDelete: false
+            const completedTask1 = scheduledTask('Completed Task 1', '12:00', 60, {
+                status: 'completed'
             });
 
-            const completedTask2 = createTaskWithDateTime({
-                description: 'Completed Task 2',
-                startTime: '13:00',
-                duration: 60,
-                status: 'completed',
-                editing: false,
-                confirmingDelete: false
+            const completedTask2 = scheduledTask('Completed Task 2', '13:00', 60, {
+                status: 'completed'
             });
 
             await setupConfirmationRoom([completedTask1, completedTask2]);
@@ -967,14 +826,7 @@ describe('User Confirmation Flows', () => {
 
         test('Future task should not be highlighted in green when current time is before task start', async () => {
             // Task scheduled for the future (15:00-16:00)
-            const futureTask = createTaskWithDateTime({
-                description: 'Future Task',
-                startTime: '15:00',
-                duration: 60,
-                status: 'incomplete',
-                editing: false,
-                confirmingDelete: false
-            });
+            const futureTask = scheduledTask('Future Task', '15:00', 60);
 
             await setupConfirmationRoom([futureTask]);
 
