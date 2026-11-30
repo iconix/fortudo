@@ -200,11 +200,6 @@ export async function persistTaxonomyState(storageOptions = {}) {
     }
 }
 
-export async function isTaxonomyKeyReferencedByTasks(key) {
-    const tasks = await loadTasks();
-    return tasks.some((task) => task.category === key);
-}
-
 export async function getTaxonomyReferenceCounts(record) {
     const [tasks, activities, runningActivity] = await Promise.all([
         loadTasks(),
