@@ -218,6 +218,27 @@ describe('Task Management Functions (task-manager.js)', () => {
             expect(mockPersistUnscheduledSequenceDocument).not.toHaveBeenCalled();
         });
 
+        test.each([adjustAndCompleteTask, truncateCompletedTask])(
+            '%p reports a failed end-time write and retains the saved duration',
+            async (changeEndTime) => {
+                const task = createTaskWithDateTime({
+                    id: 'timed',
+                    startTime: '09:00',
+                    duration: 60
+                });
+                task.status = 'completed';
+                updateTaskState([task]);
+                mockLoadTasks.mockResolvedValue([{ ...task }]);
+                mockPutTasks.mockRejectedValueOnce(new Error('Quota exceeded'));
+                const end = new Date(Date.parse(task.startDateTime) + 30 * 60000).toISOString();
+                expect(await changeEndTime(task.id, end)).toMatchObject({
+                    success: false,
+                    persistenceFailed: true
+                });
+                expect(getTaskState()[0].duration).toBe(60);
+            }
+        );
+
         test('does not report deletion success after a partial delete failure', async () => {
             const durableTask = {
                 id: 'durable-delete',

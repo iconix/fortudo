@@ -71,39 +71,39 @@ function getParentSummaryMetadata(activity) {
     return parentGroup ? buildGroupMetadata(parentGroup) : buildUnknownMetadata(activity);
 }
 
-export function summarizeActivitiesByParentGroup(activities) {
-    const summaryMap = new Map();
+/** Accumulate exact elapsed time and keep the first label and color for each category. */
+export function addCategoryDuration(totals, metadata, milliseconds) {
+    const entry = totals.get(metadata.key) || { ...metadata, durationMilliseconds: 0 };
+    entry.durationMilliseconds += milliseconds;
+    totals.set(metadata.key, entry);
+    return entry;
+}
 
-    for (const activity of activities) {
-        const summaryItem = getParentSummaryMetadata(activity);
-        const existing = summaryMap.get(summaryItem.key);
-
-        if (existing) {
-            existing.durationMilliseconds += getItemDurationMilliseconds(activity);
-            existing.count += 1;
-            continue;
-        }
-
-        summaryMap.set(summaryItem.key, {
-            ...summaryItem,
-            durationMilliseconds: getItemDurationMilliseconds(activity),
-            count: 1,
-            isUncategorized: Boolean(summaryItem.isUncategorized)
-        });
-    }
-
-    return Array.from(summaryMap.values())
+function summaryItems(entries) {
+    return entries
         .map(({ durationMilliseconds, ...item }) => ({
             ...item,
             duration: roundDurationMilliseconds(durationMilliseconds)
         }))
-        .sort((left, right) => {
-            if (right.duration !== left.duration) {
-                return right.duration - left.duration;
-            }
+        .sort(
+            (a, b) =>
+                b.duration - a.duration ||
+                a.label.localeCompare(b.label) ||
+                a.key.localeCompare(b.key)
+        );
+}
 
-            return left.label.localeCompare(right.label) || left.key.localeCompare(right.key);
-        });
+export function summarizeActivitiesByParentGroup(activities) {
+    const totals = new Map();
+    for (const activity of activities) {
+        const entry = addCategoryDuration(
+            totals,
+            getParentSummaryMetadata(activity),
+            getItemDurationMilliseconds(activity)
+        );
+        entry.count = (entry.count || 0) + 1;
+    }
+    return summaryItems([...totals.values()]);
 }
 
 export function summarizeExpandedChildCategories(activities, expandedParentGroupId) {
@@ -134,19 +134,15 @@ export function summarizeExpandedChildCategories(activities, expandedParentGroup
                 continue;
             }
 
-            const syntheticKey = `${parentIdentity}::__unspecified`;
-            const existing = summaryMap.get(syntheticKey);
-            if (existing) {
-                existing.durationMilliseconds += getItemDurationMilliseconds(activity);
-                continue;
-            }
-
-            summaryMap.set(syntheticKey, {
-                key: syntheticKey,
-                label: parentGroup.label,
-                color: parentGroup.color,
-                durationMilliseconds: getItemDurationMilliseconds(activity)
-            });
+            addCategoryDuration(
+                summaryMap,
+                {
+                    key: `${parentIdentity}::__unspecified`,
+                    label: parentGroup.label,
+                    color: parentGroup.color
+                },
+                getItemDurationMilliseconds(activity)
+            );
             continue;
         }
 
@@ -162,38 +158,23 @@ export function summarizeExpandedChildCategories(activities, expandedParentGroup
             continue;
         }
 
-        const childIdentity = childCategory.id || childCategory.key;
-        const existing = summaryMap.get(childIdentity);
-        if (existing) {
-            existing.durationMilliseconds += getItemDurationMilliseconds(activity);
-            continue;
-        }
-
-        summaryMap.set(childIdentity, {
-            key: childIdentity,
-            compatibilityKey: childCategory.key,
-            label: childCategory.label,
-            color: childCategory.color,
-            durationMilliseconds: getItemDurationMilliseconds(activity)
-        });
+        addCategoryDuration(
+            summaryMap,
+            {
+                key: childCategory.id || childCategory.key,
+                compatibilityKey: childCategory.key,
+                label: childCategory.label,
+                color: childCategory.color
+            },
+            getItemDurationMilliseconds(activity)
+        );
     }
 
+    const entries = [...summaryMap.values()];
     const totalDuration = roundDurationMilliseconds(
-        Array.from(summaryMap.values()).reduce((sum, item) => sum + item.durationMilliseconds, 0)
+        entries.reduce((sum, item) => sum + item.durationMilliseconds, 0)
     );
-    const items = Array.from(summaryMap.values())
-        .filter((item) => item.durationMilliseconds > 0)
-        .map(({ durationMilliseconds, ...item }) => ({
-            ...item,
-            duration: roundDurationMilliseconds(durationMilliseconds)
-        }))
-        .sort((left, right) => {
-            if (right.duration !== left.duration) {
-                return right.duration - left.duration;
-            }
-
-            return left.label.localeCompare(right.label) || left.key.localeCompare(right.key);
-        });
+    const items = summaryItems(entries.filter((item) => item.durationMilliseconds > 0));
 
     if (items.length === 0) {
         return null;

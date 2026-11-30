@@ -288,8 +288,36 @@ function buildActivityOverlapTruncationsForDate(selectedDate) {
         .slice()
         .sort((left, right) => new Date(left.startDateTime) - new Date(right.startDateTime));
 
-    const truncatedActivities = [];
-    const changes = [];
+    const truncations = new Map();
+    const proposals = new Map();
+
+    function proposeTruncation(activity, nextActivity, boundary, endDate, boundaryDetails) {
+        const exactNextDuration = getExactDurationMilliseconds(activity.startDateTime, boundary);
+        const truncatedActivity = normalizeActivity({
+            ...activity,
+            endDateTime: boundary.toISOString(),
+            duration: roundDurationMilliseconds(exactNextDuration)
+        });
+        const removedDurationMilliseconds = endDate.getTime() - boundary.getTime();
+        truncations.set(activity.id, truncatedActivity);
+        proposals.set(activity.id, {
+            activityId: activity.id,
+            description: activity.description || 'Untitled activity',
+            startDateTime: activity.startDateTime,
+            previousEndDateTime: activity.endDateTime,
+            nextEndDateTime: truncatedActivity.endDateTime,
+            previousDuration: activity.duration,
+            nextDuration: truncatedActivity.duration,
+            ...boundaryDetails,
+            overlappingActivityId: nextActivity.id,
+            overlappingActivityDescription: nextActivity.description || 'Untitled activity',
+            removedDurationMinutes: Math.round(
+                removedDurationMilliseconds / MILLISECONDS_PER_MINUTE
+            ),
+            isLargeAdjustment: removedDurationMilliseconds >= 30 * MILLISECONDS_PER_MINUTE,
+            isSubMinute: exactNextDuration > 0 && exactNextDuration < MILLISECONDS_PER_MINUTE
+        });
+    }
     let unresolvedOverlaps = [];
     const sameStartClusters = new Map();
 
@@ -343,11 +371,7 @@ function buildActivityOverlapTruncationsForDate(selectedDate) {
             continue;
         }
 
-        const displayedEnd = new Date(endDate.getTime());
-        displayedEnd.setSeconds(0, 0);
-        const displayedNextStart = new Date(nextStartDate.getTime());
-        displayedNextStart.setSeconds(0, 0);
-        if (displayedEnd <= displayedNextStart) {
+        if (!hasDisplayedMinuteOverlap(nextActivity.startDateTime, activity.endDateTime)) {
             continue;
         }
 
@@ -365,33 +389,7 @@ function buildActivityOverlapTruncationsForDate(selectedDate) {
             continue;
         }
 
-        const exactNextDuration = getExactDurationMilliseconds(
-            activity.startDateTime,
-            nextStartDate
-        );
-        const truncatedActivity = normalizeActivity({
-            ...activity,
-            endDateTime: nextStartDate.toISOString(),
-            duration: roundDurationMilliseconds(exactNextDuration)
-        });
-        const removedDurationMilliseconds = endDate.getTime() - nextStartDate.getTime();
-        truncatedActivities.push(truncatedActivity);
-        changes.push({
-            activityId: activity.id,
-            description: activity.description || 'Untitled activity',
-            startDateTime: activity.startDateTime,
-            previousEndDateTime: activity.endDateTime,
-            nextEndDateTime: truncatedActivity.endDateTime,
-            previousDuration: activity.duration,
-            nextDuration: truncatedActivity.duration,
-            overlappingActivityId: nextActivity.id,
-            overlappingActivityDescription: nextActivity.description || 'Untitled activity',
-            removedDurationMinutes: Math.round(
-                removedDurationMilliseconds / MILLISECONDS_PER_MINUTE
-            ),
-            isLargeAdjustment: removedDurationMilliseconds >= 30 * MILLISECONDS_PER_MINUTE,
-            isSubMinute: exactNextDuration > 0 && exactNextDuration < MILLISECONDS_PER_MINUTE
-        });
+        proposeTruncation(activity, nextActivity, nextStartDate, endDate);
     }
 
     const now = new Date();
@@ -431,55 +429,18 @@ function buildActivityOverlapTruncationsForDate(selectedDate) {
                     continue;
                 }
 
-                const existingChangeIndex = changes.findIndex(
-                    (change) => change.activityId === activity.id
-                );
-                const existingChange = changes[existingChangeIndex];
+                const existingChange = proposals.get(activity.id);
                 if (
-                    existingChange &&
-                    new Date(existingChange.nextEndDateTime) <= runningStartDate
+                    !existingChange ||
+                    new Date(existingChange.nextEndDateTime) > runningStartDate
                 ) {
-                    continue;
-                }
-
-                const exactNextDuration = getExactDurationMilliseconds(
-                    activity.startDateTime,
-                    runningStartDate
-                );
-                const truncatedActivity = normalizeActivity({
-                    ...activity,
-                    endDateTime: runningStartDate.toISOString(),
-                    duration: roundDurationMilliseconds(exactNextDuration)
-                });
-                const removedDurationMilliseconds = endDate.getTime() - runningStartDate.getTime();
-                const nextChange = {
-                    activityId: activity.id,
-                    description: activity.description || 'Untitled activity',
-                    startDateTime: activity.startDateTime,
-                    previousEndDateTime: activity.endDateTime,
-                    nextEndDateTime: truncatedActivity.endDateTime,
-                    previousDuration: activity.duration,
-                    nextDuration: truncatedActivity.duration,
-                    overlappingActivityId: timerReferenceCandidate.id,
-                    overlappingActivityDescription: timerReferenceCandidate.description,
-                    removedDurationMinutes: Math.round(
-                        removedDurationMilliseconds / MILLISECONDS_PER_MINUTE
-                    ),
-                    isLargeAdjustment: removedDurationMilliseconds >= 30 * MILLISECONDS_PER_MINUTE,
-                    isSubMinute:
-                        exactNextDuration > 0 && exactNextDuration < MILLISECONDS_PER_MINUTE,
-                    boundaryType: 'current-timer'
-                };
-
-                if (existingChangeIndex >= 0) {
-                    changes[existingChangeIndex] = nextChange;
-                    const existingTruncationIndex = truncatedActivities.findIndex(
-                        (candidate) => candidate.id === activity.id
+                    proposeTruncation(
+                        activity,
+                        timerReferenceCandidate,
+                        runningStartDate,
+                        endDate,
+                        { boundaryType: 'current-timer' }
                     );
-                    truncatedActivities[existingTruncationIndex] = truncatedActivity;
-                } else {
-                    changes.push(nextChange);
-                    truncatedActivities.push(truncatedActivity);
                 }
                 continue;
             }
@@ -502,6 +463,8 @@ function buildActivityOverlapTruncationsForDate(selectedDate) {
         }
     }
 
+    const changes = [...proposals.values()];
+    const truncatedActivities = [...truncations.values()];
     const proposedActivitiesById = new Map(
         [...selectedActivities, ...truncatedActivities].map((activity) => [activity.id, activity])
     );

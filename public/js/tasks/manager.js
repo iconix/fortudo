@@ -1112,106 +1112,56 @@ export async function confirmCompleteLate(index, newEndTime, newDuration) {
     return { success: true, task };
 }
 
-/**
- * Adjust a task's end time (truncate or extend) and mark it complete
- * Used when adding a new task that starts after an incomplete task began
- * @param {string} taskId - ID of task to adjust
- * @param {string} newEndDateTime - ISO datetime for new end time
- * @returns {Object} {success, task, originalEndTime, newDuration, wasExtended}
- */
-export async function adjustAndCompleteTask(taskId, newEndDateTime) {
-    const taskIndex = tasks.findIndex((t) => t.id === taskId);
-    if (taskIndex === -1) {
-        return { success: false, reason: 'Task not found' };
-    }
-
-    const task = tasks[taskIndex];
-    if (task.type !== 'scheduled') {
-        return { success: false, reason: 'Only scheduled tasks can be adjusted' };
-    }
-
-    const originalEndTime = task.endDateTime;
-    const wasExtended = new Date(newEndDateTime) > new Date(originalEndTime);
-
-    // Calculate new duration
-    const startTime = new Date(task.startDateTime);
-    const endTime = new Date(newEndDateTime);
-    const newDuration = Math.round((endTime - startTime) / 60000); // minutes
-
-    if (newDuration <= 0) {
-        return { success: false, reason: 'New end time must be after start time' };
-    }
-
-    // Update task
-    task.endDateTime = newEndDateTime;
-    task.duration = newDuration;
-    task.status = 'completed';
-    task.editing = false;
-
-    const persistenceFailure = await finalizeTaskModification(task);
-    if (persistenceFailure) return persistenceFailure;
-
-    return {
-        success: true,
-        task,
-        originalEndTime,
-        newDuration,
-        wasExtended
-    };
+/** Finish an in-progress task at the approved end time. */
+export function adjustAndCompleteTask(taskId, newEndDateTime) {
+    return changeTaskEndTime(taskId, newEndDateTime, { complete: true });
 }
 
-/**
- * Truncates a completed task's end time to allow a new task to start
- * @param {string} taskId - The ID of the completed task to truncate
- * @param {string} newEndDateTime - The new end DateTime for the completed task
- * @returns {TaskOperationResult} Result of the operation
- */
-export async function truncateCompletedTask(taskId, newEndDateTime) {
-    const taskIndex = tasks.findIndex((t) => t.id === taskId);
-    if (taskIndex === -1) {
-        return { success: false, reason: 'Task not found' };
-    }
+/** Shorten a previously completed task without changing its editing state. */
+export function truncateCompletedTask(taskId, newEndDateTime) {
+    return changeTaskEndTime(taskId, newEndDateTime, { complete: false });
+}
 
-    const task = tasks[taskIndex];
+async function changeTaskEndTime(taskId, newEndDateTime, { complete }) {
+    const task = getTaskById(taskId);
+    if (!task) return { success: false, reason: 'Task not found' };
     if (task.type !== 'scheduled') {
-        return { success: false, reason: 'Only scheduled tasks can be truncated' };
+        return {
+            success: false,
+            reason: complete
+                ? 'Only scheduled tasks can be adjusted'
+                : 'Only scheduled tasks can be truncated'
+        };
     }
-
-    if (task.status !== 'completed') {
+    if (!complete && task.status !== 'completed') {
         return { success: false, reason: 'Only completed tasks can be truncated' };
     }
 
     const originalEndTime = task.endDateTime;
-
-    // Calculate new duration
-    const startTime = new Date(task.startDateTime);
-    const endTime = new Date(newEndDateTime);
-    const newDuration = Math.round((endTime - startTime) / 60000); // minutes
-
+    const newDuration = Math.round(
+        (new Date(newEndDateTime) - new Date(task.startDateTime)) / 60000
+    );
     if (newDuration <= 0) {
         return { success: false, reason: 'New end time must be after start time' };
     }
-
-    // Update task
     task.endDateTime = newEndDateTime;
     task.duration = newDuration;
-
-    const persistenceFailure = await finalizeTaskModification(task);
-    if (persistenceFailure) return persistenceFailure;
-
+    if (complete) {
+        task.status = 'completed';
+        task.editing = false;
+    }
+    const failure = await finalizeTaskModification(task);
+    if (failure) return failure;
+    const result = { success: true, task, originalEndTime, newDuration };
+    if (complete)
+        return { ...result, wasExtended: new Date(newEndDateTime) > new Date(originalEndTime) };
     logger.info('truncateCompletedTask: Truncated completed task.', {
         taskId,
         originalEndTime,
         newEndDateTime,
         newDuration
     });
-
-    return {
-        success: true,
-        task,
-        originalEndTime,
-        newDuration
-    };
+    return result;
 }
 
 export function editTask(index) {

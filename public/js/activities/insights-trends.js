@@ -1,3 +1,4 @@
+import { addCategoryDuration } from './summary.js';
 import {
     getGroupById,
     getGroupByKey,
@@ -185,20 +186,6 @@ function getParentGroupMeta(activityItem) {
         color: '#64748b',
         isIntegrityIssue: true
     };
-}
-
-function addCategoryDuration(categoryMap, categoryMeta, durationMilliseconds) {
-    const existing = categoryMap.get(categoryMeta.key);
-
-    if (existing) {
-        existing.durationMilliseconds += durationMilliseconds;
-        return;
-    }
-
-    categoryMap.set(categoryMeta.key, {
-        ...categoryMeta,
-        durationMilliseconds
-    });
 }
 
 function sortCategoryEntries(categoryMap) {
