@@ -4,16 +4,12 @@ import { isActivitiesEnabled } from './settings-manager.js';
 import { renderTodayActivities } from './activities/ui-handlers.js';
 import { getSuggestedActivityStartTime } from './activities/manager.js';
 import { renderActiveInsightsView } from './activities/view-toggle.js';
-import {
-    getTaskFormElement,
-    computeEndTimePreview,
-    computeOverlapPreview,
-    formatOverlapWarning
-} from './tasks/form-utils.js';
+import { getTaskFormElement } from './tasks/form-utils.js';
 
 // Import from new modules
 import {
     renderTasks as renderScheduledTasks,
+    refreshScheduledEditPreview,
     getScheduledTaskListElement,
     refreshActiveTaskColor
 } from './tasks/scheduled-renderer.js';
@@ -449,73 +445,9 @@ function handleScheduledTaskListSubmit(event) {
     }
 }
 
-const SAVE_BUTTON_DEFAULT_CLASSES =
-    'btn-save-edit rounded-lg font-medium transition-all duration-300 shadow flex items-center bg-teal-500/30 border border-teal-400/60 text-teal-200 hover:bg-teal-500/40';
-const SAVE_BUTTON_OVERLAP_CLASSES =
-    'btn-save-edit rounded-lg font-medium transition-all duration-300 shadow flex items-center bg-amber-500/30 border border-amber-400/60 text-amber-200 hover:bg-amber-500/40';
-
 function handleScheduledTaskListInput(event) {
-    const target = /** @type {HTMLElement} */ (event.target);
-    const editForm = target.closest('form[id^="edit-task-"]');
-    if (!editForm) return;
-
-    const startInput = editForm.querySelector('input[name="start-time"]');
-    const hoursInput = editForm.querySelector('input[name="duration-hours"]');
-    const minutesInput = editForm.querySelector('input[name="duration-minutes"]');
-    if (
-        !(startInput instanceof HTMLInputElement) ||
-        !(hoursInput instanceof HTMLInputElement) ||
-        !(minutesInput instanceof HTMLInputElement)
-    )
-        return;
-
-    // End time hint
-    const hintEl = editForm.querySelector('.edit-end-time-hint');
-    if (hintEl) {
-        const result = computeEndTimePreview(
-            startInput.value,
-            hoursInput.value,
-            minutesInput.value
-        );
-        if (result) {
-            hintEl.textContent = `\u25B8 ${result}`;
-            hintEl.classList.remove('opacity-0');
-        } else {
-            hintEl.textContent = '';
-            hintEl.classList.add('opacity-0');
-        }
-    }
-
-    // Overlap warning
-    const warningEl = editForm.querySelector('.edit-overlap-warning');
-    const saveBtn = editForm.querySelector('.btn-save-edit');
-    if (warningEl && saveBtn) {
-        const excludeTaskId = editForm.dataset.taskId;
-        const scheduledTasks = getTodaysScheduledTasks();
-        const overlapResult = computeOverlapPreview(
-            startInput.value,
-            hoursInput.value,
-            minutesInput.value,
-            scheduledTasks,
-            excludeTaskId
-        );
-
-        const warning = overlapResult?.overlaps.length
-            ? formatOverlapWarning(overlapResult.overlaps)
-            : '';
-        if (warningEl.textContent !== warning) {
-            warningEl.textContent = warning;
-        }
-
-        if (warning) {
-            saveBtn.innerHTML =
-                '<i class="fa-solid fa-triangle-exclamation mr-2" aria-hidden="true"></i>Reschedule';
-            saveBtn.className = SAVE_BUTTON_OVERLAP_CLASSES;
-        } else {
-            saveBtn.innerHTML = '<i class="fa-solid fa-check mr-2" aria-hidden="true"></i>Save';
-            saveBtn.className = SAVE_BUTTON_DEFAULT_CLASSES;
-        }
-    }
+    const form = event.target.closest('form[id^="edit-task-"]');
+    if (form) refreshScheduledEditPreview(form, getTodaysScheduledTasks());
 }
 
 // --- Event Listener Initialization ---
