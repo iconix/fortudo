@@ -1,10 +1,7 @@
 import { calculateHoursAndMinutes, escapeHtml } from '../utils.js';
 import { toggleUnscheduledTaskInlineEdit } from './form-utils.js';
 import { renderCategorySelectRow } from '../category-form-utils.js';
-import {
-    captureFormInteractionState,
-    restoreFormInteractionState
-} from './form-interaction-state.js';
+import { captureTaskDrafts } from './form-interaction-state.js';
 import {
     getSelectableCategoryOptions,
     renderCategoryBadge
@@ -111,48 +108,6 @@ function syncMovementControls(taskCard, task, options) {
             : !options.movement?.canMoveDown;
         setMovementControlDisabled(button, movementDisabled || directionUnavailable);
     });
-}
-
-function captureInlineEditDrafts(taskList) {
-    const drafts = new Map();
-    taskList.querySelectorAll('.task-card[data-task-id]').forEach((card) => {
-        const editor = card.querySelector('.inline-edit-unscheduled-form');
-        if (!editor || editor.classList.contains('hidden')) return;
-
-        const form = editor.querySelector('form');
-        if (!form) return;
-        drafts.set(card.dataset.taskId, {
-            description: form.querySelector('[name="inline-edit-description"]')?.value,
-            category: form.querySelector('[name="inline-edit-category"]')?.value,
-            priority: form.querySelector('[name="inline-edit-priority"]:checked')?.value,
-            durationHours: form.querySelector('[name="inline-edit-est-duration-hours"]')?.value,
-            durationMinutes: form.querySelector('[name="inline-edit-est-duration-minutes"]')?.value,
-            interactionState: captureFormInteractionState(form)
-        });
-    });
-    return drafts;
-}
-
-function applyInlineEditDraft(card, draft) {
-    if (!draft) return;
-
-    const form = card.querySelector('.inline-edit-unscheduled-form form');
-    if (!form) return;
-    const values = [
-        ['inline-edit-description', draft.description],
-        ['inline-edit-category', draft.category],
-        ['inline-edit-est-duration-hours', draft.durationHours],
-        ['inline-edit-est-duration-minutes', draft.durationMinutes]
-    ];
-    values.forEach(([name, value]) => {
-        const field = form.querySelector(`[name="${name}"]`);
-        if (field && value !== undefined) field.value = value;
-    });
-    form.querySelectorAll('[name="inline-edit-priority"]').forEach((radio) => {
-        radio.checked = radio.value === draft.priority;
-    });
-
-    restoreFormInteractionState(form, draft.interactionState);
 }
 
 function renderMoveMenu(movement, movementDisabled) {
@@ -446,7 +401,10 @@ export function renderUnscheduledTasks(unscheduledTasks, options = {}) {
         return;
     }
 
-    const inlineEditDrafts = captureInlineEditDrafts(unscheduledTaskList);
+    const restoreDraft = captureTaskDrafts(
+        unscheduledTaskList,
+        '.task-card[data-task-id] .inline-edit-unscheduled-form:not(.hidden) form'
+    );
     const existingCardsById = new Map(
         [...unscheduledTaskList.querySelectorAll('.task-card[data-task-id]')].map((card) => [
             card.dataset.taskId,
@@ -476,7 +434,7 @@ export function renderUnscheduledTasks(unscheduledTasks, options = {}) {
 
         if (taskCard !== existingCard && task.isEditingInline) {
             toggleUnscheduledTaskInlineEdit(task.id, true, task);
-            applyInlineEditDraft(taskCard, inlineEditDrafts.get(task.id));
+            restoreDraft(task.id, taskCard.querySelector('.inline-edit-unscheduled-form form'));
         }
     });
     [...unscheduledTaskList.children].forEach((child) => {

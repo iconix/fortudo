@@ -1,3 +1,4 @@
+import { captureFormValues, restoreFormValues } from '../tasks/form-interaction-state.js';
 import { COLOR_FAMILIES } from '../category-colors.js';
 import {
     getTaxonomySnapshot,
@@ -104,10 +105,18 @@ export function refreshTaxonomySettingsSection(options = {}) {
 
     const settingsContent = document.getElementById('settings-content');
     const scrollTop = settingsContent?.scrollTop ?? 0;
-    const draftState = captureTaxonomyDraftState();
+    const drafts = new Map(
+        Array.from(taxonomyContent.querySelectorAll('form'), (form) => [
+            form.id,
+            captureFormValues(form)
+        ])
+    );
 
     taxonomyContent.innerHTML = renderTaxonomyManagementContent();
-    restoreTaxonomyDraftState(draftState);
+    taxonomyContent.querySelectorAll('form:not(.hidden)').forEach((form) => {
+        const values = drafts.get(form.id);
+        if (values) restoreFormValues(form, values, { keepMissingSelectDefault: true });
+    });
     bindTaxonomySettingsEvents(options);
 
     if (settingsContent) {
@@ -181,7 +190,7 @@ function renderGroupsList() {
 
 function renderGroupEditor(group) {
     return `
-        <form class="edit-group-form space-y-3 py-3 px-3 rounded-lg border border-slate-600 bg-slate-700/30" data-key="${escapeHtml(group.key)}">
+        <form id="edit-group-form-${escapeAttribute(group.key)}" class="edit-group-form space-y-3 py-3 px-3 rounded-lg border border-slate-600 bg-slate-700/30" data-key="${escapeHtml(group.key)}">
             <div class="space-y-1">
                 <label class="text-xs text-slate-400" for="edit-group-label-${escapeHtml(group.key)}">Group name</label>
                 <input
@@ -351,7 +360,7 @@ function renderCategoryEditor(category, group) {
     const toneLabel = getColorFamilyLabel(group.colorFamily).toLowerCase();
 
     return `
-        <form class="edit-category-form space-y-3 py-3 px-3 rounded-lg border border-slate-600 bg-slate-700/30" data-key="${escapeHtml(category.key)}">
+        <form id="edit-category-form-${escapeAttribute(category.key)}" class="edit-category-form space-y-3 py-3 px-3 rounded-lg border border-slate-600 bg-slate-700/30" data-key="${escapeHtml(category.key)}">
             <div class="space-y-1">
                 <label class="text-xs text-slate-400" for="edit-category-label-${escapeHtml(category.key)}">Category name</label>
                 <input
@@ -605,98 +614,6 @@ async function applyAndRefresh(mutate, description, options) {
     } catch (error) {
         showToast(error.message || `Failed to ${description}`, { theme: 'rose' });
     }
-}
-
-function captureTaxonomyDraftState() {
-    return {
-        groupAdd: captureFormDraftState('add-group-form', ['group-label', 'group-family']),
-        categoryAdd: captureFormDraftState('add-category-form', ['category-label', 'parent-group']),
-        groupEdit: captureFormDraftState(
-            `.edit-group-form[data-key="${groupEditor.editingKey}"]`,
-            ['edit-group-label', 'edit-group-family'],
-            true
-        ),
-        categoryEdit: captureFormDraftState(
-            `.edit-category-form[data-key="${categoryEditor.editingKey}"]`,
-            ['edit-category-label', 'edit-category-color-mode', 'edit-category-color'],
-            true
-        )
-    };
-}
-
-function captureFormDraftState(formSelector, fieldNames, useQuerySelector = false) {
-    const form = useQuerySelector
-        ? document.querySelector(formSelector)
-        : document.getElementById(formSelector);
-    if (!form) {
-        return null;
-    }
-
-    return fieldNames.reduce(
-        (state, fieldName) => {
-            const field = form.querySelector(`[name="${fieldName}"]`);
-            state.values[fieldName] = field ? field.value : '';
-            return state;
-        },
-        {
-            isVisible: !form.classList.contains('hidden'),
-            values: {}
-        }
-    );
-}
-
-function restoreTaxonomyDraftState(draftState) {
-    restoreFormDraftState(
-        'add-group-form',
-        draftState.groupAdd,
-        groupEditor.adding && !groupEditor.editingKey
-    );
-    restoreFormDraftState(
-        'add-category-form',
-        draftState.categoryAdd,
-        categoryEditor.adding && !categoryEditor.editingKey
-    );
-    restoreFormDraftState(
-        `.edit-group-form[data-key="${groupEditor.editingKey}"]`,
-        draftState.groupEdit,
-        !!groupEditor.editingKey,
-        true
-    );
-    restoreFormDraftState(
-        `.edit-category-form[data-key="${categoryEditor.editingKey}"]`,
-        draftState.categoryEdit,
-        !!categoryEditor.editingKey,
-        true
-    );
-}
-
-function restoreFormDraftState(formSelector, draftState, shouldRestore, useQuerySelector = false) {
-    if (!draftState || !shouldRestore) {
-        return;
-    }
-
-    const form = useQuerySelector
-        ? document.querySelector(formSelector)
-        : document.getElementById(formSelector);
-    if (!form) {
-        return;
-    }
-
-    Object.entries(draftState.values).forEach(([fieldName, value]) => {
-        const field = form.querySelector(`[name="${fieldName}"]`);
-        if (!field) {
-            return;
-        }
-
-        if (field instanceof HTMLSelectElement) {
-            if (Array.from(field.options).some((option) => option.value === value)) {
-                field.value = value;
-            }
-            return;
-        }
-
-        field.value = value;
-    });
 }
 
 function titleCase(value) {
