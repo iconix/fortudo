@@ -1443,100 +1443,49 @@ export async function consumeUnscheduledTask(taskId) {
     return { success: true, task: taskToConsume };
 }
 
+async function deleteMatchingTasks(matches, label) {
+    const remainingTasks = [];
+    const deletedTaskIds = [];
+    for (const task of tasks) {
+        if (matches(task)) deletedTaskIds.push(task.id);
+        else remainingTasks.push(task);
+    }
+
+    const tasksDeleted = deletedTaskIds.length;
+
+    if (tasksDeleted > 0) {
+        replaceTaskState(remainingTasks);
+        const failure = await finalizeTaskModification(null, { deletedTaskIds });
+        if (failure) return failure;
+    }
+
+    const message = tasksDeleted ? `${tasksDeleted} ${label} deleted.` : `No ${label} to delete.`;
+    logger.info(message);
+    return { success: true, message, tasksDeleted };
+}
+
 export async function deleteAllTasks() {
     if (tasks.length === 0) return { success: true, tasksDeleted: 0 };
-    const num = tasks.length;
-    const deletedTaskIds = tasks.map((task) => task.id);
-    replaceTaskState([]);
-    const persistenceFailure = await finalizeTaskModification(null, { deletedTaskIds });
-    if (persistenceFailure) return persistenceFailure;
-    logger.info(`deleteAllTasks: All ${num} tasks have been deleted.`);
-    return { success: true, message: `${num} tasks deleted.`, tasksDeleted: num };
+    return deleteMatchingTasks(() => true, 'tasks');
 }
 
-export async function deleteAllScheduledTasks() {
-    const currentTasks = getTaskState();
+export function deleteAllScheduledTasks() {
     const today = extractDateFromDateTime(new Date());
-    const tasksToDelete = currentTasks.filter((task) => isTaskScheduledForLocalDate(task, today));
-    const remainingTasks = currentTasks.filter((task) => !tasksToDelete.includes(task));
-    const scheduledTasksCount = tasksToDelete.length;
-
-    if (scheduledTasksCount === 0) {
-        logger.info('deleteAllScheduledTasks: No scheduled tasks to delete.');
-        return { success: true, message: 'No scheduled tasks to delete.', tasksDeleted: 0 };
-    }
-
-    replaceTaskState(remainingTasks);
-    const persistenceFailure = await finalizeTaskModification(null, {
-        deletedTaskIds: tasksToDelete.map((task) => task.id)
-    });
-    if (persistenceFailure) return persistenceFailure;
-    logger.info(
-        `deleteAllScheduledTasks: All ${scheduledTasksCount} scheduled tasks have been deleted.`
+    return deleteMatchingTasks(
+        (task) => isTaskScheduledForLocalDate(task, today),
+        'scheduled tasks'
     );
-    return {
-        success: true,
-        message: `${scheduledTasksCount} scheduled tasks deleted.`,
-        tasksDeleted: scheduledTasksCount
-    };
 }
 
-export async function deleteCompletedTasks() {
-    const currentTasks = getTaskState();
-    const tasksToDelete = currentTasks.filter((task) => task.status === 'completed');
-    const incompleteTasks = currentTasks.filter((task) => !tasksToDelete.includes(task));
-    const completedTasksCount = tasksToDelete.length;
-
-    if (completedTasksCount === 0) {
-        logger.info('deleteCompletedTasks: No completed tasks to delete.');
-        return { success: true, message: 'No completed tasks to delete.', tasksDeleted: 0 };
-    }
-
-    replaceTaskState(incompleteTasks);
-    const persistenceFailure = await finalizeTaskModification(null, {
-        deletedTaskIds: tasksToDelete.map((task) => task.id)
-    });
-    if (persistenceFailure) return persistenceFailure;
-    logger.info(
-        `deleteCompletedTasks: All ${completedTasksCount} completed tasks have been deleted.`
-    );
-    return {
-        success: true,
-        message: `${completedTasksCount} completed tasks deleted.`,
-        tasksDeleted: completedTasksCount
-    };
+export function deleteCompletedTasks() {
+    return deleteMatchingTasks((task) => task.status === 'completed', 'completed tasks');
 }
 
-export async function deleteCompletedUnscheduledTasks() {
-    const currentTasks = getTaskState();
-    const tasksToDelete = currentTasks.filter(
-        (task) => task.type === 'unscheduled' && task.status === 'completed'
+export function deleteCompletedUnscheduledTasks() {
+    return deleteMatchingTasks(
+        (task) => task.type === 'unscheduled' && task.status === 'completed',
+        'completed unscheduled tasks'
     );
-    const remainingTasks = currentTasks.filter((task) => !tasksToDelete.includes(task));
-    const completedUnscheduledTasksCount = tasksToDelete.length;
-
-    if (completedUnscheduledTasksCount === 0) {
-        logger.info('deleteCompletedUnscheduledTasks: No completed unscheduled tasks to delete.');
-        return {
-            success: true,
-            message: 'No completed unscheduled tasks to delete.',
-            tasksDeleted: 0
-        };
-    }
-
-    replaceTaskState(remainingTasks);
-    const persistenceFailure = await finalizeTaskModification(null, {
-        deletedTaskIds: tasksToDelete.map((task) => task.id)
-    });
-    if (persistenceFailure) return persistenceFailure;
-    logger.info(
-        `deleteCompletedUnscheduledTasks: ${completedUnscheduledTasksCount} completed unscheduled tasks have been deleted.`
-    );
-    return {
-        success: true,
-        message: `${completedUnscheduledTasksCount} completed unscheduled tasks deleted.`,
-        tasksDeleted: completedUnscheduledTasksCount
-    };
 }
 
 export async function rolloverPriorDayScheduledTasks(now = new Date()) {
