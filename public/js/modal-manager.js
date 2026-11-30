@@ -34,13 +34,6 @@ const modalDurationHoursInput = scheduleModalForm
 const modalDurationMinutesInput = scheduleModalForm
     ? scheduleModalForm.querySelector('input[name="modal-duration-minutes"]')
     : null;
-const activityEditModal = document.getElementById('activity-edit-modal');
-const activityEditTitle = document.getElementById('activity-edit-title');
-const closeActivityEditButton = document.getElementById('close-activity-edit-modal');
-const cancelActivityEditButton = document.getElementById('cancel-activity-edit-modal');
-const saveActivityEditButton = document.getElementById('save-activity-edit-modal');
-const activityEditForm = document.getElementById('activity-edit-form');
-const activityEditDescriptionInput = document.getElementById('activity-edit-description');
 
 let cleanupCustomAlertEscape = null;
 let resolveCustomAlert = null;
@@ -489,72 +482,6 @@ export function showGapTaskPicker(
 if (closeGapTaskPickerButton) closeGapTaskPickerButton.addEventListener('click', hideGapTaskPicker);
 if (cancelGapTaskPickerButton)
     cancelGapTaskPickerButton.addEventListener('click', hideGapTaskPicker);
-
-// --- Activity Edit Modal ---
-export function hideActivityEditModal() {
-    if (activityEditModal) activityEditModal.classList.add('hidden');
-}
-
-export function showActivityEditModal(currentDescription = '') {
-    if (
-        !(activityEditForm instanceof HTMLFormElement) ||
-        !(activityEditDescriptionInput instanceof HTMLInputElement) ||
-        !activityEditModal ||
-        !(saveActivityEditButton instanceof HTMLElement)
-    ) {
-        return Promise.resolve(window.prompt('Edit activity description:', currentDescription));
-    }
-
-    if (activityEditTitle) {
-        activityEditTitle.textContent = 'Edit Activity';
-    }
-    activityEditDescriptionInput.value = currentDescription;
-    setModalTheme(activityEditModal, activityEditTitle, saveActivityEditButton, 'sky');
-    activityEditModal.classList.remove('hidden');
-    activityEditDescriptionInput.focus();
-    activityEditDescriptionInput.select();
-
-    return new Promise((resolve) => {
-        const cleanup = () => {
-            activityEditForm.removeEventListener('submit', handleSubmit);
-            if (closeActivityEditButton) {
-                closeActivityEditButton.removeEventListener('click', handleCancel);
-            }
-            if (cancelActivityEditButton) {
-                cancelActivityEditButton.removeEventListener('click', handleCancel);
-            }
-        };
-
-        const handleCancel = () => {
-            cleanup();
-            hideActivityEditModal();
-            resolve(null);
-        };
-
-        const handleSubmit = (event) => {
-            event.preventDefault();
-
-            const nextDescription = activityEditDescriptionInput.value.trim();
-            if (!nextDescription) {
-                showAlert('Activity description cannot be empty.', 'sky');
-                activityEditDescriptionInput.focus();
-                return;
-            }
-
-            cleanup();
-            hideActivityEditModal();
-            resolve(nextDescription);
-        };
-
-        activityEditForm.addEventListener('submit', handleSubmit);
-        if (closeActivityEditButton) {
-            closeActivityEditButton.addEventListener('click', handleCancel);
-        }
-        if (cancelActivityEditButton) {
-            cancelActivityEditButton.addEventListener('click', handleCancel);
-        }
-    });
-}
 
 // --- Convenience Wrappers ---
 export function showAlert(message, theme = 'violet') {
