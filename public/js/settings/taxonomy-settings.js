@@ -1,3 +1,4 @@
+import { escapeHtml as encodeHtml } from '../utils.js';
 import { captureFormValues, restoreFormValues } from '../tasks/form-interaction-state.js';
 import { COLOR_FAMILIES } from '../category-colors.js';
 import {
@@ -136,9 +137,7 @@ export function refreshTaskCategoryDropdownUI() {
 
 function renderGroupsList() {
     const { groups } = getTaxonomySnapshot();
-    const visibleGroups = groups.filter(
-        (group) => showArchivedTaxonomy || group.status === 'active'
-    );
+    const visibleGroups = groups.filter(isVisibleRecord);
     if (visibleGroups.length === 0) {
         return `<p class="text-sm text-slate-400">${groups.length ? 'No active groups.' : 'No groups yet.'}</p>`;
     }
@@ -157,8 +156,8 @@ function renderGroupsList() {
                         <span
                             data-group-color-dot
                             role="img"
-                            aria-label="${escapeAttribute(colorFamilyLabel)} group color"
-                            title="${escapeAttribute(colorFamilyLabel)}"
+                            aria-label="${escapeHtml(colorFamilyLabel)} group color"
+                            title="${escapeHtml(colorFamilyLabel)}"
                             class="w-3 h-3 rounded-full shrink-0"
                             style="background-color: ${group.color}"
                         ></span>
@@ -166,21 +165,7 @@ function renderGroupsList() {
                         ${renderStatusBadge(group)}
                     </div>
                     <div class="flex shrink-0 items-center gap-1">
-                        ${
-                            group.status === 'active'
-                                ? `<button type="button" class="btn-edit-group text-slate-400 hover:text-slate-200 p-1 text-xs" data-key="${escapeHtml(group.key)}" aria-label="Edit ${escapeAttribute(group.label)} group">
-                                    <i class="fa-solid fa-pen"></i>
-                                </button>
-                                <button type="button" class="btn-archive-group text-slate-400 hover:text-amber-300 p-1 text-xs" data-key="${escapeHtml(group.key)}" aria-label="Archive ${escapeAttribute(group.label)} group">
-                                    <i class="fa-solid fa-box-archive"></i>
-                                </button>`
-                                : `<button type="button" class="btn-restore-group text-slate-400 hover:text-emerald-300 p-1 text-xs" data-key="${escapeHtml(group.key)}" aria-label="Restore ${escapeAttribute(group.label)} group">
-                                    <i class="fa-solid fa-rotate-left"></i>
-                                </button>`
-                        }
-                        <button type="button" class="btn-delete-group text-slate-400 hover:text-rose-400 p-1 text-xs" data-key="${escapeHtml(group.key)}" aria-label="Delete ${escapeAttribute(group.label)} group">
-                            <i class="fa-solid fa-trash"></i>
-                        </button>
+                        ${renderRecordActions(group, 'group')}
                     </div>
                 </div>
             `;
@@ -188,16 +173,34 @@ function renderGroupsList() {
         .join('');
 }
 
+function isVisibleRecord(record) {
+    return showArchivedTaxonomy || record.status === 'active';
+}
+
+function renderRecordActions(record, kind) {
+    function button(action, label, icon, hoverClass) {
+        return `<button type="button" class="btn-${action}-${kind} text-slate-400 ${hoverClass} p-1 text-xs" data-key="${escapeHtml(record.key)}" aria-label="${label} ${escapeHtml(record.label)} ${kind}">
+            <i class="fa-solid ${icon}"></i>
+        </button>`;
+    }
+    const actions =
+        record.status === 'active'
+            ? button('edit', 'Edit', 'fa-pen', 'hover:text-slate-200') +
+              button('archive', 'Archive', 'fa-box-archive', 'hover:text-amber-300')
+            : button('restore', 'Restore', 'fa-rotate-left', 'hover:text-emerald-300');
+    return actions + button('delete', 'Delete', 'fa-trash', 'hover:text-rose-400');
+}
+
 function renderGroupEditor(group) {
     return `
-        <form id="edit-group-form-${escapeAttribute(group.key)}" class="edit-group-form space-y-3 py-3 px-3 rounded-lg border border-slate-600 bg-slate-700/30" data-key="${escapeHtml(group.key)}">
+        <form id="edit-group-form-${escapeHtml(group.key)}" class="edit-group-form space-y-3 py-3 px-3 rounded-lg border border-slate-600 bg-slate-700/30" data-key="${escapeHtml(group.key)}">
             <div class="space-y-1">
                 <label class="text-xs text-slate-400" for="edit-group-label-${escapeHtml(group.key)}">Group name</label>
                 <input
                     id="edit-group-label-${escapeHtml(group.key)}"
                     type="text"
                     name="edit-group-label"
-                    value="${escapeAttribute(group.label)}"
+                    value="${escapeHtml(group.label)}"
                     class="bg-slate-700 p-2 rounded-lg w-full border border-slate-600 focus:border-violet-400 focus:outline-none text-sm"
                 />
             </div>
@@ -256,12 +259,8 @@ function renderAddGroupForm() {
 
 function renderCategoriesList() {
     const { groups, categories } = getTaxonomySnapshot();
-    const visibleGroups = groups.filter(
-        (group) => showArchivedTaxonomy || group.status === 'active'
-    );
-    const visibleCategories = categories.filter(
-        (category) => showArchivedTaxonomy || category.status === 'active'
-    );
+    const visibleGroups = groups.filter(isVisibleRecord);
+    const visibleCategories = categories.filter(isVisibleRecord);
     if (visibleCategories.length === 0) {
         return `<p class="text-sm text-slate-400">${categories.length ? 'No active categories.' : 'No child categories yet.'}</p>`;
     }
@@ -318,8 +317,8 @@ function renderCategoryRow(category, group) {
                     class="category-dot w-3 h-3 rounded-full shrink-0"
                     style="background-color: ${category.color}"
                     role="img"
-                    aria-label="${escapeAttribute(colorDotLabel)}"
-                    title="${escapeAttribute(colorDotLabel)}"
+                    aria-label="${escapeHtml(colorDotLabel)}"
+                    title="${escapeHtml(colorDotLabel)}"
                 ></span>
                 <div class="flex min-w-0 items-center gap-2">
                     <div class="truncate text-sm text-slate-200">${escapeHtml(category.label)}</div>
@@ -329,27 +328,13 @@ function renderCategoryRow(category, group) {
             </div>
             <div class="flex shrink-0 items-center gap-1">
                 ${
-                    category.status === 'active'
-                        ? `${
-                              category.isLinkedToGroupFamily
-                                  ? `<button type="button" class="btn-regenerate-category-color text-slate-400 hover:text-violet-300 p-1 text-xs" data-key="${escapeHtml(category.key)}" aria-label="Try another ${escapeAttribute(colorFamilyLabel)} tone for ${escapeAttribute(category.label)} category" title="Try another ${escapeAttribute(colorFamilyLabel)} tone">
+                    category.status === 'active' && category.isLinkedToGroupFamily
+                        ? `<button type="button" class="btn-regenerate-category-color text-slate-400 hover:text-violet-300 p-1 text-xs" data-key="${escapeHtml(category.key)}" aria-label="Try another ${escapeHtml(colorFamilyLabel)} tone for ${escapeHtml(category.label)} category" title="Try another ${escapeHtml(colorFamilyLabel)} tone">
                                     <i class="fa-solid fa-circle-half-stroke"></i>
                                 </button>`
-                                  : ''
-                          }
-                        <button type="button" class="btn-edit-category text-slate-400 hover:text-slate-200 p-1 text-xs" data-key="${escapeHtml(category.key)}" aria-label="Edit ${escapeAttribute(category.label)} category">
-                            <i class="fa-solid fa-pen"></i>
-                        </button>
-                        <button type="button" class="btn-archive-category text-slate-400 hover:text-amber-300 p-1 text-xs" data-key="${escapeHtml(category.key)}" aria-label="Archive ${escapeAttribute(category.label)} category">
-                            <i class="fa-solid fa-box-archive"></i>
-                        </button>`
-                        : `<button type="button" class="btn-restore-category text-slate-400 hover:text-emerald-300 p-1 text-xs" data-key="${escapeHtml(category.key)}" aria-label="Restore ${escapeAttribute(category.label)} category">
-                            <i class="fa-solid fa-rotate-left"></i>
-                        </button>`
+                        : ''
                 }
-                <button type="button" class="btn-delete-category text-slate-400 hover:text-rose-400 p-1 text-xs" data-key="${escapeHtml(category.key)}" aria-label="Delete ${escapeAttribute(category.label)} category">
-                    <i class="fa-solid fa-trash"></i>
-                </button>
+                ${renderRecordActions(category, 'category')}
             </div>
         </div>
     `;
@@ -360,14 +345,14 @@ function renderCategoryEditor(category, group) {
     const toneLabel = getColorFamilyLabel(group.colorFamily).toLowerCase();
 
     return `
-        <form id="edit-category-form-${escapeAttribute(category.key)}" class="edit-category-form space-y-3 py-3 px-3 rounded-lg border border-slate-600 bg-slate-700/30" data-key="${escapeHtml(category.key)}">
+        <form id="edit-category-form-${escapeHtml(category.key)}" class="edit-category-form space-y-3 py-3 px-3 rounded-lg border border-slate-600 bg-slate-700/30" data-key="${escapeHtml(category.key)}">
             <div class="space-y-1">
                 <label class="text-xs text-slate-400" for="edit-category-label-${escapeHtml(category.key)}">Category name</label>
                 <input
                     id="edit-category-label-${escapeHtml(category.key)}"
                     type="text"
                     name="edit-category-label"
-                    value="${escapeAttribute(category.label)}"
+                    value="${escapeHtml(category.label)}"
                     class="bg-slate-700 p-2 rounded-lg w-full border border-slate-600 focus:border-violet-400 focus:outline-none text-sm"
                 />
             </div>
@@ -637,14 +622,5 @@ function writeShowArchivedTaxonomyPreference(value) {
 }
 
 function escapeHtml(value) {
-    return String(value)
-        .replaceAll('&', '&amp;')
-        .replaceAll('<', '&lt;')
-        .replaceAll('>', '&gt;')
-        .replaceAll('"', '&quot;')
-        .replaceAll("'", '&#39;');
-}
-
-function escapeAttribute(value) {
-    return escapeHtml(value);
+    return encodeHtml(String(value));
 }

@@ -1218,21 +1218,8 @@ export async function deleteUnscheduledTask(taskId, confirmed = false) {
     return deleteTask(taskIndex, confirmed || tasks[taskIndex].confirmingDelete);
 }
 
-export async function consumeUnscheduledTask(taskId) {
-    const taskIndex = tasks.findIndex((t) => t.id === taskId && t.type === 'unscheduled');
-    if (taskIndex === -1) {
-        return { success: false, reason: 'Unscheduled task not found.' };
-    }
-
-    const taskToConsume = tasks[taskIndex];
-    tasks.splice(taskIndex, 1);
-    resetAllUIFlags();
-    const persistenceFailure = await finalizeTaskModification(null, {
-        deletedTaskIds: [taskToConsume.id]
-    });
-    if (persistenceFailure) return persistenceFailure;
-
-    return { success: true, task: taskToConsume };
+export function consumeUnscheduledTask(taskId) {
+    return deleteUnscheduledTask(taskId, true);
 }
 
 async function deleteMatchingTasks(matches, label) {

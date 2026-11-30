@@ -349,3 +349,7 @@ export function getThemeForTaskType(taskType) {
     }
     return 'slate';
 }
+
+export function formatLocalClockTime(dateTime) {
+    return convertTo12HourTime(extractTimeFromDateTime(new Date(dateTime)));
+}

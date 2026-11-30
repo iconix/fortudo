@@ -304,6 +304,17 @@ describe('taxonomy-mutations', () => {
         await expect(deleteCategory('work/deep')).rejects.toThrow('referenced by tasks');
     });
 
+    test('overlapping deletes of one category preserve its neighbor after reload', async () => {
+        await initAndLoadTaxonomy();
+        const neighbor = getCategoryByKey('work/meetings');
+        await Promise.allSettled([deleteCategory('work/deep'), deleteCategory('work/deep')]);
+
+        expect(getCategoryByKey(neighbor.key)).toMatchObject({ id: neighbor.id });
+        await loadTaxonomy();
+        expect(getCategoryByKey('work/deep')).toBeNull();
+        expect(getCategoryByKey(neighbor.key)).toMatchObject({ id: neighbor.id });
+    });
+
     test('hard deletion checks activities and the running timer by opaque identity', async () => {
         await initAndLoadTaxonomy();
         const category = getCategoryByKey('work/meetings');

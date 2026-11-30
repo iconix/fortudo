@@ -1,19 +1,11 @@
 import {
-    resolveCategoryKey,
-    resolveCategoryReference,
     getGroupById,
     getGroupByKey,
     getCategoryById,
     getCategoryByKey
 } from '../taxonomy/taxonomy-selectors.js';
+import { resolveActivityCategory } from './insights-category.js';
 import { getItemDurationMilliseconds, roundDurationMilliseconds } from './duration.js';
-
-function resolveActivityCategory(activity) {
-    if (typeof resolveCategoryReference === 'function') {
-        return resolveCategoryReference(activity);
-    }
-    return activity.category ? resolveCategoryKey(activity.category) : null;
-}
 
 function getGroupByIdentity(idOrKey) {
     return (

@@ -239,7 +239,10 @@ describe('Task Management Functions (task-manager.js)', () => {
             }
         );
 
-        test('does not report deletion success after a partial delete failure', async () => {
+        test.each([
+            ['delete', () => deleteTask(0, true)],
+            ['consume', () => consumeUnscheduledTask('durable-delete')]
+        ])('%s reports a partial deletion failure', async (_name, remove) => {
             const durableTask = {
                 id: 'durable-delete',
                 type: 'unscheduled',
@@ -253,7 +256,7 @@ describe('Task Management Functions (task-manager.js)', () => {
             mockDeleteTasks.mockRejectedValueOnce(new Error('Document update conflict'));
             mockLoadTasks.mockResolvedValueOnce([durableTask]);
 
-            const result = await deleteTask(0, true);
+            const result = await remove();
 
             expect(result).toMatchObject({
                 success: false,

@@ -108,20 +108,7 @@ export function isValidTaskData(description, taskType, duration, startTime, estD
         return validateScheduledTaskFields(duration, startTime);
     }
 
-    if (taskType === 'unscheduled') {
-        if (
-            estDuration !== undefined &&
-            estDuration !== null &&
-            (isNaN(estDuration) || estDuration < 0)
-        ) {
-            return {
-                isValid: false,
-                reason: 'Estimated duration must be a non-negative number for unscheduled tasks.'
-            };
-        }
-    }
-
-    return { isValid: true };
+    return validateUnscheduledTaskFields(undefined, estDuration);
 }
 
 // ============================================================================

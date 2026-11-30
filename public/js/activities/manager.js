@@ -9,7 +9,11 @@ import {
     saveRunningActivityConfig,
     deleteRunningActivityConfig
 } from './running-activity-repository.js';
-import { getDayInterval, itemOverlapsInterval } from './insights-intervals.js';
+import {
+    hasDisplayedMinuteOverlap,
+    getDayInterval,
+    itemOverlapsInterval
+} from './insights-intervals.js';
 import { createActivityId } from '../entity-id.js';
 import { getCategoryReferenceFields } from '../taxonomy/taxonomy-selectors.js';
 import {
@@ -40,20 +44,6 @@ function normalizeActivity(activity) {
         sourceTaskId: null,
         ...activity
     };
-}
-
-function getDisplayedMinuteTime(value) {
-    const date = value instanceof Date ? value : new Date(value);
-    if (!isFinite(date.getTime())) {
-        return NaN;
-    }
-
-    date.setSeconds(0, 0);
-    return date.getTime();
-}
-
-function hasDisplayedMinuteOverlap(startValue, endValue) {
-    return getDisplayedMinuteTime(startValue) < getDisplayedMinuteTime(endValue);
 }
 
 function toSafeIsoDateTime(value, fallback = new Date().toISOString()) {

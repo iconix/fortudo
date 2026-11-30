@@ -113,3 +113,17 @@ export function isColorInFamily(familyName, color) {
         LEGACY_COLOR_FAMILIES[normalizedFamily].includes(normalizedColor)
     );
 }
+
+export function inferFamilyFromColor(color, fallback = 'blue') {
+    if (typeof color !== 'string') {
+        return fallback;
+    }
+
+    for (const familyName of Object.keys(COLOR_FAMILIES)) {
+        if (isColorInFamily(familyName, color)) {
+            return familyName;
+        }
+    }
+
+    return fallback;
+}

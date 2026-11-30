@@ -1,6 +1,6 @@
 import { loadActivities, loadConfig, putConfig, loadTasks } from '../storage.js';
 import {
-    COLOR_FAMILIES,
+    inferFamilyFromColor,
     getFamilyBaseColor,
     isColorInFamily,
     normalizeFamilyName,
@@ -422,20 +422,6 @@ function inferLegacyGroupFamily(groupKey, legacyRows) {
     }
 
     return 'blue';
-}
-
-function inferFamilyFromColor(color, fallback = 'blue') {
-    if (typeof color !== 'string') {
-        return fallback;
-    }
-
-    for (const familyName of Object.keys(COLOR_FAMILIES)) {
-        if (isColorInFamily(familyName, color)) {
-            return familyName;
-        }
-    }
-
-    return fallback;
 }
 
 function getGroupRecord(groupKey) {

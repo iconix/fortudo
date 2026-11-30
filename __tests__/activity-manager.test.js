@@ -590,7 +590,7 @@ describe('activity manager', () => {
             await startTimer({
                 id: 'ignored-input-id',
                 description: 'Current planning',
-                startDateTime: '2026-04-07T09:44:00.000Z'
+                startDateTime: '2026-04-07T09:44:16.234Z'
             });
 
             expect(getActivityOverlapTruncationPreviewForDate('2026-04-07')).toEqual(
@@ -601,13 +601,13 @@ describe('activity manager', () => {
                     currentTimerReference: expect.objectContaining({
                         id: expect.stringMatching(/^activity_/),
                         description: 'Current planning',
-                        startDateTime: '2026-04-07T09:44:00.000Z'
+                        startDateTime: '2026-04-07T09:44:16.234Z'
                     }),
                     changes: [
                         expect.objectContaining({
                             activityId: 'saved-focus',
                             previousEndDateTime: '2026-04-07T10:01:00.000Z',
-                            nextEndDateTime: '2026-04-07T09:44:00.000Z',
+                            nextEndDateTime: '2026-04-07T09:44:16.234Z',
                             previousDuration: 61,
                             nextDuration: 44,
                             overlappingActivityDescription: 'Current planning',

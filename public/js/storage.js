@@ -662,25 +662,7 @@ export async function putTasks(tasksToPut) {
             return doc;
         })
     );
-    const results = await db.bulkDocs(docs);
-    const succeededIds = [];
-
-    for (const result of results) {
-        if (result.ok) {
-            taskRevMap.set(result.id, result.rev);
-            succeededIds.push(result.id);
-            recordExpectedRevision(result.id, result.rev);
-        }
-    }
-
-    if (succeededIds.length > 0) {
-        debouncedSync();
-    }
-    if (results.some((result) => !result.ok)) {
-        throw new TaskBatchWriteError(results);
-    }
-
-    return { succeededIds };
+    return finishTaskBatch(await db.bulkDocs(docs), { deleting: false });
 }
 
 /**
@@ -741,23 +723,20 @@ export async function deleteTasks(taskIds) {
             createContractedDocument({ _id: id, _rev: revision, _deleted: true })
         )
     );
+    return finishTaskBatch(results, { deleting: true, alreadyDeletedIds });
+}
+
+function finishTaskBatch(results, { deleting, alreadyDeletedIds = [] }) {
     const succeededIds = [...alreadyDeletedIds];
-
-    for (const result of results) {
-        if (result.ok) {
-            taskRevMap.delete(result.id);
-            succeededIds.push(result.id);
-            recordExpectedRevision(result.id, result.rev);
-        }
+    for (const row of results) {
+        if (!row.ok) continue;
+        if (deleting) taskRevMap.delete(row.id);
+        else taskRevMap.set(row.id, row.rev);
+        succeededIds.push(row.id);
+        recordExpectedRevision(row.id, row.rev);
     }
-
-    if (results.some((result) => result.ok)) {
-        debouncedSync();
-    }
-    if (results.some((result) => !result.ok)) {
-        throw new TaskBatchWriteError(results);
-    }
-
+    if (succeededIds.length > alreadyDeletedIds.length) debouncedSync();
+    if (results.some((row) => !row.ok)) throw new TaskBatchWriteError(results);
     return { succeededIds };
 }
 
