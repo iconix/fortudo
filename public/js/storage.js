@@ -22,7 +22,7 @@ import {
     stripWriterContract,
     validateLocalDocumentContract
 } from './document-contract.js';
-import { buildLocalRecoveryBundle, downloadLocalRecoveryBundle } from './local-recovery.js';
+import { downloadLocalRecoveryBundle } from './local-recovery.js';
 import {
     createGuidedRecovery,
     getRecoveryRoute,
@@ -1017,19 +1017,6 @@ export async function createStorageRecoverySession({ signal, onProgress = () => 
             await archive.close();
             await remote?.close();
         }
-    };
-}
-
-/**
- * Download the sensitive current-leaf recovery bundle without logging its contents.
- */
-export async function exportLocalRecoveryBundle() {
-    ensureStorageInitialized();
-    const bundle = await buildLocalRecoveryBundle(db, getLastDivergenceAudit?.());
-    downloadLocalRecoveryBundle(bundle);
-    return {
-        leafCount: bundle.manifest.leafCount,
-        manifestChecksum: bundle.manifestChecksum
     };
 }
 

@@ -127,20 +127,6 @@ export function setTaskInlineEditing(taskId, isEditing) {
     });
 }
 
-/**
- * Reset all inline editing flags on all tasks
- * @returns {boolean} Whether any flags were changed
- */
-export function resetAllInlineEditingFlags() {
-    let changed = false;
-    tasks.forEach((t) => {
-        if (t.isEditingInline) {
-            t.isEditingInline = false;
-            changed = true;
-        }
-    });
-    return changed;
-}
 function replaceTaskState(newTasks, { markDurable = false } = {}) {
     tasks = (newTasks || []).map((task) => ({ ...task }));
     if (tasks.length === 0) {
@@ -529,17 +515,6 @@ export function resetAllConfirmingDeleteFlags() {
     });
     return c;
 }
-export function resetAllEditingFlags() {
-    let c = false;
-    tasks.forEach((t) => {
-        if (t.editing) {
-            t.editing = false;
-            c = true;
-        }
-    });
-    return c;
-}
-
 // ============================================================================
 // RESCHEDULING
 // ============================================================================

@@ -22,7 +22,6 @@ import {
     startTimer,
     startTimerReplacingCurrent,
     startTimerReplacingCurrentAt,
-    stopTimer,
     stopTimerAt,
     updateRunningActivity,
     resetActivityState,
@@ -210,7 +209,7 @@ describe('startTimer', () => {
     });
 });
 
-describe('stopTimer', () => {
+describe('stopTimerAt', () => {
     beforeEach(() => {
         jest.clearAllMocks();
         resetActivityState();
@@ -229,7 +228,7 @@ describe('stopTimer', () => {
         });
 
         jest.setSystemTime(new Date('2026-04-09T11:30:00.000Z'));
-        const result = await stopTimer();
+        const result = await stopTimerAt(new Date().toISOString());
 
         expect(result.success).toBe(true);
         expect(result.activity.description).toBe('Working');
@@ -253,7 +252,7 @@ describe('stopTimer', () => {
         jest.clearAllMocks();
 
         jest.setSystemTime(new Date('2026-04-09T10:12:00.000Z'));
-        const result = await stopTimer();
+        const result = await stopTimerAt(new Date().toISOString());
 
         expect(result.success).toBe(true);
         expect(result.activity.source).toBe('auto');
@@ -266,7 +265,7 @@ describe('stopTimer', () => {
         jest.clearAllMocks();
 
         jest.setSystemTime(new Date('2026-04-09T10:30:00.000Z'));
-        await stopTimer();
+        await stopTimerAt(new Date().toISOString());
 
         expect(putActivity).toHaveBeenCalledWith(
             expect.objectContaining({
@@ -283,7 +282,7 @@ describe('stopTimer', () => {
         jest.clearAllMocks();
 
         jest.setSystemTime(new Date('2026-04-09T10:30:00.000Z'));
-        await stopTimer();
+        await stopTimerAt(new Date().toISOString());
 
         expect(deleteRunningActivityConfig).toHaveBeenCalled();
     });
@@ -293,7 +292,7 @@ describe('stopTimer', () => {
         await startTimer({ description: 'Test' });
 
         jest.setSystemTime(new Date('2026-04-09T10:05:00.000Z'));
-        await stopTimer();
+        await stopTimerAt(new Date().toISOString());
 
         expect(getRunningActivity()).toBeNull();
     });
@@ -303,7 +302,7 @@ describe('stopTimer', () => {
         await startTimer({ description: 'Stateful timer' });
 
         jest.setSystemTime(new Date('2026-04-09T10:05:00.000Z'));
-        await stopTimer();
+        await stopTimerAt(new Date().toISOString());
 
         expect(getActivityState()).toEqual([
             expect.objectContaining({
@@ -315,7 +314,7 @@ describe('stopTimer', () => {
     });
 
     test('returns failure when no timer is running', async () => {
-        const result = await stopTimer();
+        const result = await stopTimerAt(new Date().toISOString());
 
         expect(result.success).toBe(false);
         expect(result.reason).toMatch(/no timer/i);
@@ -326,7 +325,7 @@ describe('stopTimer', () => {
         await startTimer({ description: 'Quick' });
 
         jest.setSystemTime(new Date('2026-04-09T10:00:20.000Z'));
-        const result = await stopTimer();
+        const result = await stopTimerAt(new Date().toISOString());
 
         expect(result.success).toBe(true);
         expect(result.activity.duration).toBe(1);

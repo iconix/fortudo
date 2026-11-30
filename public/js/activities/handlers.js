@@ -73,7 +73,7 @@ export async function handleAddActivity(activityDataOrForm) {
     return result;
 }
 
-export async function handleEditActivity(activityId, updatesOrForm) {
+export async function handleSaveActivityEdit(activityId, updatesOrForm) {
     const updates = resolveActivityPayload(updatesOrForm);
     if (!updates) {
         return;
@@ -98,10 +98,6 @@ export async function handleEditActivity(activityId, updatesOrForm) {
     onActivityEdited({ activity: result.activity });
     showToast('Activity updated.', { theme: 'sky' });
     return result;
-}
-
-export async function handleSaveActivityEdit(activityId, formElement) {
-    return handleEditActivity(activityId, formElement);
 }
 
 export async function handleDeleteActivity(activityId) {
@@ -235,13 +231,4 @@ export async function handleStopTimer() {
     }
     showToast('Timer stopped.', { theme: 'sky' });
     return result;
-}
-
-export function createActivityCallbacks() {
-    return {
-        onAddActivity: handleAddActivity,
-        onEditActivity: handleEditActivity,
-        onDeleteActivity: handleDeleteActivity,
-        onSaveActivityEdit: handleSaveActivityEdit
-    };
 }

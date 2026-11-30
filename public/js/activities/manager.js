@@ -784,10 +784,6 @@ export async function startTimerReplacingCurrentAt(
     };
 }
 
-export async function stopTimer() {
-    return stopTimerAt(new Date().toISOString());
-}
-
 export async function stopTimerAt(endDateTime, storageOptions = {}) {
     if (timerStopInFlight) {
         return { success: false, reason: 'Timer stop is already in progress.' };

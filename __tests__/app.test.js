@@ -71,7 +71,6 @@ jest.mock('../public/js/activities/renderer.js', () => ({
 }));
 jest.mock('../public/js/activities/handlers.js', () => ({
     handleAddActivity: jest.fn(() => Promise.resolve()),
-    handleEditActivity: jest.fn(),
     handleDeleteActivity: jest.fn(() => Promise.resolve()),
     handleSaveActivityEdit: jest.fn(() => Promise.resolve({ success: true }))
 }));
@@ -1561,27 +1560,6 @@ describe('App.js Callback Functions', () => {
                 ).mockReturnValue(false);
 
                 // Click somewhere that's not a delete button to trigger global click
-                const taskList = document.getElementById('task-list');
-                if (taskList) {
-                    taskList.dispatchEvent(new Event('click', { bubbles: true }));
-                    await new Promise((resolve) => setTimeout(resolve, 10));
-                }
-            });
-
-            test('should handle resetAllEditingFlags returning false', async () => {
-                await setupAppWithTasks([]);
-
-                // Mock both functions to return false
-                jest.spyOn(
-                    require('../public/js/tasks/manager.js'),
-                    'resetAllConfirmingDeleteFlags'
-                ).mockReturnValue(false);
-                jest.spyOn(
-                    require('../public/js/tasks/manager.js'),
-                    'resetAllEditingFlags'
-                ).mockReturnValue(false);
-
-                // Click somewhere that triggers both reset calls
                 const taskList = document.getElementById('task-list');
                 if (taskList) {
                     taskList.dispatchEvent(new Event('click', { bubbles: true }));

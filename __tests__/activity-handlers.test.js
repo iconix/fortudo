@@ -38,12 +38,10 @@ jest.mock('../public/js/tasks/manager.js', () => ({
 
 import {
     handleAddActivity,
-    handleEditActivity,
     handleDeleteActivity,
     handleSaveActivityEdit,
     handleStartTimer,
-    handleStopTimer,
-    createActivityCallbacks
+    handleStopTimer
 } from '../public/js/activities/handlers.js';
 import {
     addActivity,
@@ -161,14 +159,14 @@ describe('activity handlers', () => {
         expect(showToast).not.toHaveBeenCalled();
     });
 
-    test('handleEditActivity routes success through coordinator and toast', async () => {
+    test('handleSaveActivityEdit routes success through coordinator and toast', async () => {
         editActivity.mockResolvedValue({
             success: true,
             activity: { id: 'activity-1', description: 'Updated work' }
         });
 
         await expect(
-            handleEditActivity('activity-1', { description: 'Updated work' })
+            handleSaveActivityEdit('activity-1', { description: 'Updated work' })
         ).resolves.toEqual({
             success: true,
             activity: { id: 'activity-1', description: 'Updated work' }
@@ -181,13 +179,13 @@ describe('activity handlers', () => {
         expect(showToast).toHaveBeenCalledWith('Activity updated.', { theme: 'sky' });
     });
 
-    test('handleEditActivity shows fallback alert message on failure without reason', async () => {
+    test('handleSaveActivityEdit shows fallback alert message on failure without reason', async () => {
         editActivity.mockResolvedValue({
             success: false
         });
 
         await expect(
-            handleEditActivity('activity-1', { description: 'Updated work' })
+            handleSaveActivityEdit('activity-1', { description: 'Updated work' })
         ).resolves.toEqual({
             success: false,
             reason: 'Could not update activity.'
@@ -197,11 +195,11 @@ describe('activity handlers', () => {
         expect(onActivityEdited).not.toHaveBeenCalled();
     });
 
-    test('handleEditActivity catches storage rejections and returns fallback failure', async () => {
+    test('handleSaveActivityEdit catches storage rejections and returns fallback failure', async () => {
         editActivity.mockRejectedValue(new Error('write failed'));
 
         await expect(
-            handleEditActivity('activity-1', { description: 'Updated work' })
+            handleSaveActivityEdit('activity-1', { description: 'Updated work' })
         ).resolves.toEqual({
             success: false,
             reason: 'Could not update activity.'
@@ -210,20 +208,6 @@ describe('activity handlers', () => {
         expect(showAlert).toHaveBeenCalledWith('Could not update activity.', 'sky');
         expect(onActivityEdited).not.toHaveBeenCalled();
         expect(showToast).not.toHaveBeenCalled();
-    });
-
-    test('handleSaveActivityEdit proxies to edit flow', async () => {
-        editActivity.mockResolvedValue({
-            success: true,
-            activity: { id: 'activity-1', description: 'Updated work' }
-        });
-
-        await handleSaveActivityEdit('activity-1', { description: 'Updated work' });
-
-        expect(editActivity).toHaveBeenCalledWith(
-            'activity-1',
-            expect.objectContaining({ description: 'Updated work' })
-        );
     });
 
     test('handleDeleteActivity routes success through coordinator and toast', async () => {
@@ -269,15 +253,6 @@ describe('activity handlers', () => {
         expect(showAlert).toHaveBeenCalledWith('Could not delete activity.', 'sky');
         expect(onActivityDeleted).not.toHaveBeenCalled();
         expect(showToast).not.toHaveBeenCalled();
-    });
-
-    test('createActivityCallbacks exposes handler references', () => {
-        expect(createActivityCallbacks()).toEqual({
-            onAddActivity: handleAddActivity,
-            onEditActivity: handleEditActivity,
-            onDeleteActivity: handleDeleteActivity,
-            onSaveActivityEdit: handleSaveActivityEdit
-        });
     });
 
     test('handleStartTimer starts a timer and shows a toast', async () => {

@@ -9,8 +9,7 @@ import {
 import {
     getMutableTaxonomyState,
     persistTaxonomyState,
-    getTaxonomyReferenceCounts,
-    getTaxonomyState
+    getTaxonomyReferenceCounts
 } from './taxonomy-store.js';
 import { createNewCategoryIdentity, createNewGroupIdentity } from './taxonomy-identity.js';
 import { resolveCategoryKey } from './taxonomy-selectors.js';
@@ -414,8 +413,4 @@ function ensureKeyAvailable(key, message) {
     if (resolveCategoryKey(key)) {
         throw new Error(message);
     }
-}
-
-export function getDefaultColorFamilyForGroup(groupKey) {
-    return getTaxonomyState().groups.find((group) => group.key === groupKey)?.colorFamily || 'blue';
 }
