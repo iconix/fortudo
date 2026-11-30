@@ -100,6 +100,36 @@ uv run --locked pytest -q "tests/e2e/test_startup_fallback.py::${case_name}[app]
 
 Run each `late_app` call three times on the old pages and eight times on the fixed pages to match the table. The final command should report ten passes. The fixture serves the current worktree and blocks service workers for the race, so the combined case needs only the HTML change.
 
+## Interrupted timer writes on the shared stop path
+
+On #175 (`79f3d68`), the model from #144 (`f3cbeb5`) failed six tests and passed nine. Each row below failed twice, once with an immediate retry and once with the manager reloaded from PouchDB before retrying. The model uses the production `stopTimerAt` path and starts a competing stop while the first is in flight.
+
+| Interrupted write | #175 alone | #175 with #144 applied |
+| --- | --- | --- |
+| Clear a current timer after its activity was saved | Retrying at 10:45 changed the saved 10:30 stop to 10:45, extending a 30-minute activity to 45 minutes. | One 30-minute activity remained, ending at 10:30. |
+| Clear a legacy timer after its activity was saved | The retry saved a second activity. | The retry found the original activity by its saved ID and kept the 10:30 stop. |
+| Save a legacy timer’s activity ID before writing the activity | The first stop skipped the ID write and returned success. The injected interruption never fired. | The first stop surfaced the write failure. The retry completed the activity once at 10:45. |
+
+With #144 applied, all six cases passed. The model checks the stored activity, the in-memory list and removal of the running timer. The full model and activity-timer suite passed together, **54 of 54 tests**. This replay covers one client and one room using PouchDB’s memory adapter.
+
+### Rerun the timer replay
+
+From a Fortudo clone in Bash or Git Bash, create a fresh detached worktree. The first Jest command should report **6 failed, 9 passed**. Continue after that expected failure. The second step applies #144’s changes to the timer manager and its existing test suite. Both runs use the identical model.
+
+```bash
+git fetch origin refs/pull/144/head refs/pull/175/head
+git worktree add --detach ../fortudo-timer-replay 79f3d68
+cd ../fortudo-timer-replay
+npm ci
+model=__tests__/timer-stop-retry-model.test.js
+suite=__tests__/activity-timer.test.js
+git restore --source=f3cbeb5 -- "$model"
+npm test -- --runInBand --runTestsByPath "$model"
+
+git diff f3cbeb5^ f3cbeb5 -- public/js/activities/manager.js "$suite" | git apply --3way
+npm test -- --runInBand --runTestsByPath "$model" "$suite"
+```
+
 ## Failure modes recorded in the docs
 
 | What can go wrong | Evidence and current coverage |
