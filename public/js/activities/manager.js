@@ -895,11 +895,11 @@ export async function updateRunningActivity(updates = {}) {
         return { success: false, reason: 'No timer is currently running.' };
     }
 
-    if (
-        timerStopInFlight ||
-        runningActivity.sourceCleanupPending ||
-        getActivityById(runningActivity.id)
-    ) {
+    const timer = runningActivity;
+    const completed =
+        getActivityById(timer.id) ||
+        (timer.sourceCleanupPending && !timerStopInFlight && (await loadActivityById(timer.id)));
+    if (completed || timerStopInFlight || runningActivity !== timer) {
         return {
             success: false,
             reason: 'Finish stopping the timer, then edit the saved activity.'
