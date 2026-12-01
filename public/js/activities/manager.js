@@ -1,6 +1,7 @@
 import {
     putActivity,
     deleteTimerSourceTask,
+    getLoadedTaskRevision,
     loadActivityById,
     loadActivities as loadActivitiesFromStorage,
     deleteActivity as deleteActivityFromStorage
@@ -737,6 +738,7 @@ export async function startTimer(timerInput = {}, storageOptions = {}) {
         ...getCategoryReferenceFields(timerInput),
         startDateTime: toSafeIsoDateTime(startDateTime),
         source,
+        ...(sourceTaskId ? { sourceTaskRevision: getLoadedTaskRevision(sourceTaskId) } : {}),
         sourceTaskId
     };
 
@@ -847,9 +849,26 @@ export async function stopTimerAt(
             completed = result.activity;
         }
 
-        if (timerToStop.sourceCleanupPending && completed.sourceTaskId) {
+        if (
+            timerToStop.sourceCleanupPending &&
+            !timerToStop.keepSourceTask &&
+            completed.sourceTaskId
+        ) {
             try {
-                await deleteTimerSourceTask(completed.sourceTaskId, storageOptions);
+                const cleaned = await deleteTimerSourceTask(
+                    completed.sourceTaskId,
+                    timerToStop.sourceTaskRevision,
+                    storageOptions
+                );
+                if (!cleaned) {
+                    const keepTask = { ...timerToStop, keepSourceTask: true };
+                    await saveRunningActivityConfig(keepTask, storageOptions);
+                    runningActivity = keepTask;
+                    return {
+                        success: false,
+                        reason: 'Activity saved. Stop again to keep the backlog task and finish.'
+                    };
+                }
             } catch {
                 return {
                     success: false,
@@ -887,6 +906,7 @@ export async function updateRunningActivity(updates = {}) {
     }
 
     const nextRunningActivity = {
+        ...runningActivity,
         id: runningActivity.id || null,
         description: nextDescription,
         ...getCategoryReferenceFields(

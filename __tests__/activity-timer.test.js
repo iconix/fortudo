@@ -3,7 +3,8 @@
  */
 
 jest.mock('../public/js/storage.js', () => ({
-    deleteTimerSourceTask: jest.fn(() => Promise.resolve()),
+    getLoadedTaskRevision: jest.fn(() => '1-source'),
+    deleteTimerSourceTask: jest.fn(() => Promise.resolve(true)),
     putActivity: jest.fn(() => Promise.resolve()),
     deleteActivity: jest.fn(() => Promise.resolve()),
     putConfig: jest.fn(() => Promise.resolve()),
@@ -147,7 +148,8 @@ describe('startTimer', () => {
             category: 'break/admin',
             startDateTime: '2026-04-09T14:00:00.000Z',
             source: 'auto',
-            sourceTaskId: 'unsched-42'
+            sourceTaskId: 'unsched-42',
+            sourceTaskRevision: '1-source'
         });
     });
 

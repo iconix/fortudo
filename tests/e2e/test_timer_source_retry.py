@@ -58,3 +58,52 @@ def test_retry_source_cleanup_after_reload(app_server, interrupt_id):
         finally:
             context.close()
             browser.close()
+
+
+@pytest.mark.parametrize("before_stop", ["same-tab", "reload", "legacy-timer"])
+def test_stop_preserves_another_writers_backlog_edit(app_server, before_stop):
+    with sync_playwright() as p:
+        browser, context, page = launch_e2e_page(p)
+        try:
+            task = dict(_id="task-source", id="task-source", docType="task", type="unscheduled",
+                        description="Linked work", status="incomplete", priority="medium", estDuration=15)
+            seed_and_enter_room(page, "source-edit", [activities_config(), task])
+            start_timer_from_unscheduled_task(page, "task-source", "Linked work")
+            page.evaluate("""async legacy => {
+                const {getDb} = await import('/js/storage.js');
+                const db = getDb();
+                const task = await db.get('task-source');
+                await db.put({...task, description: 'Edited elsewhere'});
+                if (legacy) {
+                    const timer = await db.get('config-running-activity');
+                    delete timer.sourceTaskRevision;
+                    await db.put(timer);
+                }
+            }""", before_stop == "legacy-timer")
+            if before_stop != "same-tab":
+                page.reload()
+                expect(page.locator("#timer-stop-btn")).to_be_visible()
+            result = page.evaluate("""async () => {
+                const {handleStopTimer} = await import('/js/activities/handlers.js');
+                return handleStopTimer();
+            }""")
+            read = """async () => {
+                const {getDb} = await import('/js/storage.js');
+                const docs = (await getDb().allDocs({include_docs: true})).rows.map(row => row.doc);
+                return [docs.find(doc => doc._id === 'task-source')?.description,
+                    docs.filter(doc => doc.docType === 'activity').map(doc => [doc._id, doc.endDateTime]),
+                    docs.some(doc => doc._id === 'config-running-activity')];
+            }"""
+            description, activities, running = page.evaluate(read)
+            assert description == "Edited elsewhere"
+            assert len(activities) == 1
+            assert running and not result["success"]
+            assert "keep" in result["reason"].lower()
+            page.reload()
+            expect(page.locator("#main-app")).to_be_visible()
+            page.locator("#timer-stop-btn").click()
+            expect(page.locator("#timer-display")).to_be_hidden()
+            assert page.evaluate(read) == [description, activities, False]
+        finally:
+            context.close()
+            browser.close()

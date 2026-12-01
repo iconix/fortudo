@@ -372,19 +372,25 @@ async function deleteRevision(id, rev, revStore, options) {
     requestSyncAfterWrite(options);
 }
 
-export async function deleteTimerSourceTask(id, options) {
+export function getLoadedTaskRevision(id) {
+    return taskRevMap.get(id) || null;
+}
+
+export async function deleteTimerSourceTask(id, expectedRevision, options) {
     ensureStorageInitialized();
     assertCanPersist(options);
     let doc;
     try {
         doc = await db.get(id);
     } catch (error) {
-        if (error.status === 404) return;
+        if (error.status === 404) return true;
         throw error;
     }
     if (getStoredDocType(doc) === DOC_TYPES.TASK && doc.type === 'unscheduled') {
-        await deleteRevision(id, doc._rev, getRevStore(DOC_TYPES.TASK), options);
+        if (doc._rev !== expectedRevision) return false;
+        await deleteRevision(id, expectedRevision, getRevStore(DOC_TYPES.TASK), options);
     }
+    return true;
 }
 
 async function loadTypedDocById(id, predicate, docType) {
