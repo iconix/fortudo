@@ -160,6 +160,7 @@ npm test -- --runInBand --runTestsByPath "${suites[@]}"
 git restore --source=744774e --worktree -- "${suites[@]}"
 npm test -- --runInBand --runTestsByPath "${suites[@]}"
 
+git restore --worktree -- "${suites[@]}"
 git switch --detach 744774e
 npm test -- --runInBand --runTestsByPath "${suites[@]}"
 ```
