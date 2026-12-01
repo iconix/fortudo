@@ -4,6 +4,8 @@ Fortudo repeatedly lost state at a handoff. A second sync could join a push whos
 
 The inventory ends at PR #141 on November 24, 2026 (New York time), with main at `7a9a7c7`. It includes 113 merged PRs, 21 closed without merge, and seven guard PRs open at capture. The 657 PR commit memberships represent 653 distinct commits. Main contributed 117 more, the initial local-ref comparison added 13, and force-push history added another 75, for **858 distinct commits**. Follow-up review branches are listed below and excluded from those counts. The [PR index](PR-INDEX.md) gives the disposition of each branch. The [commit index](COMMITS.md) links individual changes, the pre-PR history, and archived patches. The [evidence register](EVIDENCE.md) maps the broader history to current checks.
 
+The [verification skill review](VERIFICATION-SKILLS.md) identifies the historical controls that still need a special fixture, timing condition or persistence boundary.
+
 ## Historical replays
 
 A replay means the check observed the old failure on original code, original inert source, or an identified historical behavior restored in an isolated fixture. The source column distinguishes those cases. An inspected guard has a current implementation and named check. Its presence alone does not establish that it would have caught every earlier variant.
