@@ -600,6 +600,30 @@ describe('Task Management Functions (task-manager.js)', () => {
         });
     });
 
+    test.each(['sss', 'ssu', 'sus', 'suu', 'uss', 'usu', 'uus', 'uuu'])(
+        'all three tasks survive creation in one millisecond for %s',
+        async (kinds) => {
+            jest.useFakeTimers({ now: 1800000000000 });
+            try {
+                for (const [index, kind] of [...kinds].entries()) {
+                    const result = await addTask({
+                        taskType: kind === 's' ? 'scheduled' : 'unscheduled',
+                        description: String(index),
+                        startTime: ['09:00', '10:00', '11:00'][index],
+                        duration: 30,
+                        _skipAdjustCheck: true
+                    });
+                    expect(result.success).toBe(true);
+                }
+                const tasks = getTaskState();
+                expect(tasks.map((task) => task.description).sort()).toEqual(['0', '1', '2']);
+                expect(new Set(tasks.map((task) => task.id)).size).toBe(3);
+            } finally {
+                jest.useRealTimers();
+            }
+        }
+    );
+
     describe('Sorted Tasks Caching', () => {
         test('should maintain sort order when accessing tasks multiple times', async () => {
             // Add tasks in non-sorted order (use _skipAdjustCheck to avoid adjust confirmation)
