@@ -130,6 +130,40 @@ git diff f3cbeb5^ f3cbeb5 -- public/js/activities/manager.js "$suite" | git appl
 npm test -- --runInBand --runTestsByPath "$model" "$suite"
 ```
 
+## Timestamp rounding and overlapping category deletes
+
+Both bugs reproduced on `main` at `7a9a7c7`. Its unchanged Jest coverage run passed all 2,053 tests in 96 suites. The hosted push run on the same commit passed both Node test jobs and Playwright. [Main CI run](https://github.com/iconix/fortudo/actions/runs/45535325215)
+
+| Production code | Tests in the two affected suites | Result |
+| --- | --- | --- |
+| Main, `7a9a7c7` | Original activity-manager and taxonomy-mutations tests | 63 passed |
+| Same main commit | Only the two test files from #175 | 2 failed, 62 passed |
+| #175, `744774e` | Identical test files | 64 passed |
+
+**Overlap repair.** The original test started the live timer at 09:44:00.000 UTC, so rounding to a whole minute left its expected boundary intact. The strengthened test starts it at 09:44:16.234. Main kept that timestamp in the timer reference but proposed ending the saved activity at 09:44:00.000, losing 16.234 seconds. Its minute comparison called `setSeconds(0, 0)` on the same Date used to build the repair. On #175 the comparison works on a copy and the proposed end matches the exact start.
+
+**Double delete.** Two calls to `deleteCategory('work/deep')` start before either finishes checking references in PouchDB. Main captures the same array index twice. After the first splice, the second splice removes the next category, `work/meetings`. Looking up that neighbor returned `null` before reload. On #175 each call looks up the record again after the reference check. The replay verifies that the neighbor keeps its original ID before and after reloading the taxonomy, and that the intended category is gone after reload. [Fix and regression checks in #175](https://github.com/iconix/fortudo/pull/175/commits/744774e34ebc56e8d9fff00da445a8ae1a5265da)
+
+### Rerun both cases
+
+In Bash or Git Bash, use a fresh worktree. The middle Jest invocation should fail both cases. Run the final commands after that expected failure.
+
+```bash
+git fetch origin main refs/pull/175/head
+git worktree add --detach ../fortudo-pair-replay 7a9a7c7
+cd ../fortudo-pair-replay
+npm ci
+suites=(__tests__/activity-manager.test.js __tests__/taxonomy-mutations.test.js)
+npm run test:coverage -- --runInBand
+npm test -- --runInBand --runTestsByPath "${suites[@]}"
+
+git restore --source=744774e --worktree -- "${suites[@]}"
+npm test -- --runInBand --runTestsByPath "${suites[@]}"
+
+git switch --detach 744774e
+npm test -- --runInBand --runTestsByPath "${suites[@]}"
+```
+
 ## Failure modes recorded in the docs
 
 | What can go wrong | Evidence and current coverage |
