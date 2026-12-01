@@ -91,18 +91,29 @@ def test_stop_preserves_another_writers_backlog_edit(app_server, before_stop):
                 const {getDb} = await import('/js/storage.js');
                 const docs = (await getDb().allDocs({include_docs: true})).rows.map(row => row.doc);
                 return [docs.find(doc => doc._id === 'task-source')?.description,
-                    docs.filter(doc => doc.docType === 'activity').map(doc => [doc._id, doc.endDateTime]),
+                    docs.filter(doc => doc.docType === 'activity').map(doc => [doc._id, doc.endDateTime, doc.description]),
                     docs.some(doc => doc._id === 'config-running-activity')];
             }"""
             description, activities, running = page.evaluate(read)
             assert description == "Edited elsewhere"
             assert len(activities) == 1
+            assert activities[0][2] == "Linked work"
             assert running and not result["success"]
             assert "keep" in result["reason"].lower()
-            page.reload()
-            expect(page.locator("#main-app")).to_be_visible()
+            if before_stop == "same-tab":
+                page.locator("#ok-custom-alert-modal").click()
+            else:
+                page.reload()
+            editor = page.locator("#timer-description")
+            editor.fill("Corrected description")
+            editor.press("Tab")
+            expect(page.locator("#custom-alert-message")).to_contain_text("edit the saved activity")
+            expect(editor).to_have_value("Linked work")
+            page.locator("#ok-custom-alert-modal").click()
             page.locator("#timer-stop-btn").click()
             expect(page.locator("#timer-display")).to_be_hidden()
+            page.reload()
+            expect(page.locator("#main-app")).to_be_visible()
             assert page.evaluate(read) == [description, activities, False]
         finally:
             context.close()

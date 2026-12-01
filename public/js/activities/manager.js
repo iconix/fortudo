@@ -895,6 +895,17 @@ export async function updateRunningActivity(updates = {}) {
         return { success: false, reason: 'No timer is currently running.' };
     }
 
+    if (
+        timerStopInFlight ||
+        runningActivity.sourceCleanupPending ||
+        getActivityById(runningActivity.id)
+    ) {
+        return {
+            success: false,
+            reason: 'Finish stopping the timer, then edit the saved activity.'
+        };
+    }
+
     const nextDescription =
         Object.prototype.hasOwnProperty.call(updates, 'description') &&
         updates.description !== undefined
