@@ -492,7 +492,8 @@ function initAndBootApp(roomCode) {
     return roomBootQueue.enqueue(() => bootRoom(roomCode));
 }
 
-document.addEventListener('DOMContentLoaded', async () => {
+/** @returns {Promise<void>} Resolves after showing room entry or booting the active room. */
+export async function startApp() {
     renderCopyrightYear();
 
     registerServiceWorker({
@@ -533,4 +534,6 @@ document.addEventListener('DOMContentLoaded', async () => {
         return;
     }
     await initAndBootApp(activeRoom);
-});
+}
+
+document.addEventListener('DOMContentLoaded', startApp);

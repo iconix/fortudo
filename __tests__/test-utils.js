@@ -21,6 +21,7 @@ import {
  */
 function setupDOM() {
     document.body.innerHTML = `
+    <span id="copyright-year">1999</span>
     <div id="room-entry-screen" class="hidden">
       <form id="room-entry-form">
         <input type="text" id="room-code-input" />
@@ -187,31 +188,11 @@ function setupDOM() {
   `;
 }
 
-/**
- * Sets up the testing environment (DOM, localStorage, global mocks) and
- * dynamically imports and initializes the main application module `public/js/app.js`.
- * @returns {Promise<void>} A promise that resolves when the environment is set up and app.js is initialized.
- */
-async function setupIntegrationTestEnvironment() {
+function setupIntegrationTestEnvironment(startApp) {
     setupDOM();
     setupMockLocalStorage();
-
-    // Set a default room code so app.js skips the room entry screen
     localStorageMock.setItem('fortudo-active-room', 'test-room');
-
-    // Dynamically import the main app module.
-    await import('../public/js/app.js');
-
-    // Manually trigger DOMContentLoaded since it fired before our DOM setup.
-    // This ensures app.js sets up its event listeners with our test DOM.
-    const domContentLoadedEvent = new Event('DOMContentLoaded', {
-        bubbles: true,
-        cancelable: true
-    });
-    document.dispatchEvent(domContentLoadedEvent);
-
-    // Wait for async operations within app.js's DOMContentLoaded (initStorage, loadTasks).
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    return startApp();
 }
 
 // Definitions for localStorage mocks and helpers
