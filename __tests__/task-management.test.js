@@ -580,7 +580,7 @@ describe('Task Management Functions (task-manager.js)', () => {
     test.each(['sss', 'ssu', 'sus', 'suu', 'uss', 'usu', 'uus', 'uuu'])(
         'all three tasks survive creation in one millisecond for %s',
         async (kinds) => {
-            const clock = jest.spyOn(Date, 'now').mockReturnValue(1800000000000);
+            jest.useFakeTimers({ now: 1800000000000 });
             try {
                 for (const [index, kind] of [...kinds].entries()) {
                     const result = await addTask({
@@ -596,7 +596,7 @@ describe('Task Management Functions (task-manager.js)', () => {
                 expect(tasks.map((task) => task.description).sort()).toEqual(['0', '1', '2']);
                 expect(new Set(tasks.map((task) => task.id)).size).toBe(3);
             } finally {
-                clock.mockRestore();
+                jest.useRealTimers();
             }
         }
     );
