@@ -1,227 +1,24 @@
-# Offline Client Migration Safety
+# Offline client migration safety
 
-## Status
+## What happened
 
-This document is an architectural diagnosis and case study discovered during the entity and
-taxonomy identity hardening rollout. It is not an authorization to broaden the current production
-migration or to redesign room identity.
+The July 2026 taxonomy rollout had to account for browsers that could reconnect with both an old application and unsynchronized local edits. The July 21 inventory found 11 Fortudo-named databases: four preview databases and seven nonempty, non-preview rooms with legacy schema 3.5. None of those seven carried taxonomy identity version 1. That inventory scoped the investigation; the guarded operation applied to `fortudo-dat-411` alone.
 
-## Executive summary
+The operation runbook records completion on July 23 after a compatible client release, disposable proof, native quarantine capture, validator installation, revision-bound migration and post-migration checks. It records the quarantine retention decision and the remaining known-device exercise. Use the runbook for the operation's status and authorization boundaries. [dat-411 operation runbook](../migrations/taxonomy_identity_v1/dat-411-operation-runbook.md)
 
-Fortudo's offline-first foundation is reasonable: every browser keeps a local PouchDB database and synchronizes it with a room-scoped Cloudant database. The architectural weakness is the absence of a protocol that prevents an obsolete client from writing after the server-side data model advances.
+## Why a successful sync could still lose identity
 
-Deploying a new Fortudo release does not atomically update every browser. Each device has its own cached application, service worker, local revision tree, and update lifecycle. An old client can therefore reconnect after a migration and upload documents that predate or omit newly required identity fields.
+A release updates each browser on its own schedule. A dormant browser can bring back a pending legacy branch. It can also pull a migrated taxonomy, edit a label and write a descendant that drops fields its serializer never understood. Both formats use schema 3.5. In the second case a single winning revision can lose identity fields even if there is no conflict to resolve.
 
-The original identity-migration plan compensated with an operational gate around client updates,
-local revision-graph snapshots, and opaque update-sequence equality. Production observation showed
-that the Cloudant update sequence can change without an application leaf change, and the custom
-snapshot/restore layer was larger than this one migration justified. That tooling has been retired.
-The replacement design uses a server-enforced document contract plus a temporary Cloudant-native
-replication quarantine.
+The singleton taxonomy makes that failure room-wide: one settings edit serializes the groups and categories together. Migration verification therefore needed to check stable identities, labels and application invariants as well as the revision graph. An empty list of conflicts alone could not establish success.
 
-## Current production scope
+## Safeguards in the repository
 
-A metadata-only inventory on 2026-07-21 found:
+- **Read and write compatibility.** The taxonomy store captures unfamiliar fields on load and merges them into subsequent writes. The server contract validates new writes where installed. Guided recovery separately checks whether historical records can be read. [Taxonomy store](../../public/js/taxonomy/taxonomy-store.js) · [Writer contract](../../public/js/contracts/remote-contract-v1.js) · [Recovery incident](DAT-411-RECOVERY-REVIEW.md)
+- **Reconnection.** The sync manager checks compatibility and local divergence before an ordinary push, then pulls remote changes. A missing validator is an explicitly allowed compatibility state. A successful connection in that state does not establish server-side fencing. [Sync manager](../../public/js/sync-manager.js) · [Sync and safety states](../reference/SYNC-STATES.md)
+- **Migration tooling.** The read-only planner can inspect an explicitly named room. The versioned operation has a fixed target and guarded mutation modes. Native replication supplies the quarantine copy; content-state fingerprints and security checks guard the cutover. The retired tooling used equality of an opaque Cloudant update sequence, which could change while the application leaves stayed identical. [Toolkit boundaries](../operations/CLOUDANT-MIGRATION-TOOLKIT.md)
 
-- 11 Fortudo-named Cloudant databases.
-- 4 preview databases.
-- 7 non-preview, nonempty databases with schema 3.5 legacy taxonomy.
-- 0 non-preview databases already carrying taxonomy `identityVersion: 1`.
-
-The current tooling has no write mode. Its read-only planner accepts an explicitly named valid
-`fortudo-*` database so operators can compare legacy schema-3.5 rooms without changing them. The
-planner reads and preserves each room's own taxonomy; it does not contain a hardcoded `dat-411`
-taxonomy.
-
-The future mutation executor remains deliberately locked to `fortudo-dat-411`. That is a safety
-fence derived from the rollout's explicit authorization for the guarded `dat-411` migration, not a
-Cloudant limitation. The other six non-preview databases have not been classified as active rooms,
-abandoned rooms, or tests, and they are not authorized migration targets merely because a read-only
-plan succeeds.
-
-If more rooms require fencing, each needs an independently approved client-quiescence, native
-quarantine capture, content-state fingerprint, fence installation, and verification cycle. The
-taxonomy migration remains locked to `fortudo-dat-411`; tooling must not silently generalize it to
-every database whose name starts with `fortudo-`.
-
-## What is not inherently wrong
-
-These choices are normal for a local-first PWA:
-
-- A local database allows the application to work offline.
-- Bidirectional replication allows multiple clients to converge.
-- Service workers update independently on each browser.
-- CouchDB revision trees retain concurrent branches rather than silently discarding them.
-
-The problem is treating deployment of compatible source code as proof that every writer has activated that code.
-
-## Architectural diagnosis
-
-### 1. Application versions are device-local
-
-Room membership is stored in browser `localStorage`, and each browser opens its own `fortudo-<room>` PouchDB database. Reloading one device updates only that device's JavaScript and service worker. It cannot update another browser's application cache or local database.
-
-Relevant code:
-
-- `public/js/room-manager.js` stores the active and saved rooms locally.
-- `public/js/storage.js` constructs the local room database.
-- `public/js/sw-register.js` activates an update and reloads the current page after a service-worker controller change.
-
-### 2. Synchronization pushes before it pulls
-
-`triggerSync()` replicates the local database to Cloudant before pulling the current remote state. This is useful for ordinary offline editing, but it means a dormant client can publish a stale branch before learning that a migration changed the remote document.
-
-An update prompt cannot reliably protect this path. The old application may initialize storage and begin synchronization before the new service worker is installed, activated, and controlling the page.
-
-### 3. Older taxonomy writers are lossy
-
-The taxonomy is stored as one singleton configuration document. Older clients normalize it to the fields they understand and persist the normalized structure as a full document. They do not preserve identity fields unknown to that release.
-
-After the identity migration, an old client can therefore read the new taxonomy, discard identity metadata in memory, and later save a descendant revision without:
-
-- `identityVersion`;
-- immutable group or category IDs;
-- `legacyKeys`;
-- group identity links;
-- archive status and timestamps.
-
-Because the save is a descendant of the migrated winner, it can remove the migrated fields without creating an obvious schema-version mismatch: both formats still identify themselves as schema 3.5.
-
-The singleton document increases the blast radius. Editing one taxonomy label rewrites all groups and categories.
-
-### 4. There is no minimum writer-version fence
-
-Documents do not carry an enforced client write version, and the server does not reject writes from clients that predate the identity contract. The compatibility release can understand legacy-only references, but it cannot stop an old release from creating more of them after the one-time migration reports success.
-
-Consequences include:
-
-- new tasks or activities created with obsolete ID generation;
-- categorized records written without `categoryId`;
-- taxonomy identity metadata removed by an old settings edit;
-- conflict leaves recreated after migration conflict cleanup;
-- a valid migration completion marker alongside documents that no longer satisfy the migration invariants.
-
-### 5. There is no durable client-capability inventory
-
-Cloudant stores room data, not a registry of devices holding replicas. The application cannot currently answer:
-
-- how many devices have a local copy of a room;
-- which release each device last ran;
-- whether a device has unsynchronized changes;
-- whether every device has activated the compatibility release.
-
-Server request activity is not a substitute for this registry: a dormant device can be absent for months and still reconnect later.
-
-### 6. Conflict retention makes the failure visible but not harmless
-
-CouchDB replication preserves divergent revisions. If migration creates revision `N+1` while an offline client creates a different descendant `N+1-prime`, the later replication uploads both branches. CouchDB chooses a winner deterministically, but it is not guaranteed to choose the migrated branch.
-
-Even when the migrated branch remains the winner, the new losing leaf violates the post-migration invariant that conflict leaves have been resolved. If the old branch wins, required identity fields can disappear from the visible document.
-
-## Reconnection scenarios
-
-### No local writes
-
-If a dormant client is fully synchronized before migration, performs no automatic or user writes, and reconnects without creating local changes, it may safely pull the migrated descendants. It still must activate the new application before future use.
-
-This is not a dependable operational assumption. Startup behavior such as task rollover or timer handling can write, and users can interact before accepting an update.
-
-### Unsynchronized legacy writes
-
-If the device has local changes based on pre-migration revisions, its first push can create divergent leaves. Tasks, activities, running-timer state, or the taxonomy configuration may then lack the new identity fields.
-
-### Old client writes after pulling
-
-Pulling the migration does not make old code write-compatible. A subsequent taxonomy save can strip unknown fields from a newer remote revision, and newly created entities can still use the obsolete identity behavior.
-
-### Retired or cleared client
-
-A device whose Fortudo site data has been cleared no longer holds a local revision tree and cannot upload stale room documents. A permanently retired device is likewise outside the active writer set.
-
-## Current operational mitigation
-
-Production is paused while the minimum replacement machinery is implemented. The intended sequence
-is:
-
-1. Deploy the forward-compatible release.
-2. Prove the exact native-quarantine and migration implementation on disposable Cloudant databases.
-3. Stop the running timer, close known active Fortudo sessions, and require the live timer
-   configuration to be absent before any quarantine or source write.
-4. Run a fresh read-only dry-run.
-5. Create and verify a Cloudant-native one-shot quarantine containing every current leaf.
-6. Recheck the exact source leaf set and `_security` hash immediately before fencing.
-7. Install and verify the server-side document contract as the only application-state change.
-8. Apply deterministic compare-and-set successors and conflict tombstones.
-9. Verify counts, durations, labels, existing IDs, identity fields, and absence of live conflict leaves.
-10. Reopen compatible clients, complete normal sync, and repeat read-only verification.
-
-This gate is scoped per room. Updating one device is sufficient only when it is the sole remaining device with a local copy of that room.
-
-## Target architecture
-
-The long-term design should make obsolete clients unable to damage migrated data.
-
-### Preserve unknown fields
-
-Read-modify-write paths should preserve fields not owned by the current operation. Taxonomy changes should update the intended record or field rather than reconstructing the entire configuration from a lossy in-memory model.
-
-### Version the writer contract
-
-Every mutable document should identify the write contract used to produce it. This is distinct from a broad storage schema version. The contract must cover required identity fields and any invariants expected from the writer.
-
-### Enforce a minimum writer version
-
-After a cutover, obsolete writes should fail closed before entering the remote revision tree. The precise enforcement mechanism needs a separate Cloudant-focused design, but the required behavior is clear:
-
-- compatible writers continue normally;
-- obsolete writers receive an explicit upgrade-required error;
-- local unsynchronized data remains available for controlled recovery;
-- remote migrated data is not partially downgraded.
-
-### Preflight compatibility before pushing
-
-A client should learn the room's minimum write contract before uploading local changes. If it is obsolete, it must stop synchronization and direct the user through an upgrade or recovery flow.
-
-A client-side preflight alone cannot constrain releases that predate the mechanism, so it must be paired with server-side enforcement during the transition.
-
-### Use a two-phase migration protocol
-
-Future migrations should use explicit phases:
-
-1. Deploy readers and writers that tolerate both old and new fields and preserve unknown data.
-2. Establish or enforce the minimum compatible writer version.
-3. Observe that active clients are compatible where useful, without treating absence as proof that no dormant clients exist.
-4. Migrate data under revision and verified native-quarantine gates.
-5. Retain compatibility until the rollback window closes.
-
-### Reduce singleton blast radius
-
-Taxonomy records should eventually have mutation boundaries that do not require rewriting unrelated records. This recommendation does not authorize the separate redesigned-taxonomy project, but it should inform that design.
-
-### Add bounded client observability
-
-A privacy-conscious client-capability record could report a random device installation ID, app version, room, and last successful sync. Such records help coordinate active devices but cannot prove that no dormant device exists. Enforcement, rather than telemetry alone, must remain the safety boundary.
-
-## Recommended follow-up work
-
-1. Classify the six non-preview databases outside the currently authorized target.
-2. Keep the current migration stopped until the target room's client and timer gates pass.
-3. Design a minimum-writer-version and server-enforcement mechanism before the next incompatible migration.
-4. Make taxonomy persistence non-lossy and narrow its write granularity.
-5. Add recovery guidance for a legacy offline client discovered after cutover.
-6. Treat room identity and authorization as a separate project, as already scoped.
-
-## Evidence map
-
-- `public/js/room-manager.js`: device-local room state.
-- `public/js/storage.js`: device-local PouchDB database and stored-document writes.
-- `public/js/sync-manager.js`: push-before-pull replication order.
-- `public/js/sw-register.js`: per-browser service-worker activation.
-- `public/js/taxonomy/taxonomy-store.js`: taxonomy normalization and singleton persistence.
-- `scripts/migrations/taxonomy_identity_v1/planner.py`: namespace-scoped, read-only
-  transformation planner.
-- `docs/plans/design/2026-07-22-cloudant-quarantine-migration-design.md`: proposed minimal
-  production recovery and migration gates.
+A client preflight can protect clients that implement it. An older client can only be constrained at a boundary it must use, such as the remote writer contract. A device inventory may help coordinate a rollout, but a quiet room cannot prove all offline writers have upgraded. Room identity and access policy have their own [risk record](ROOM-IDENTITY-AND-ACCESS-RISK.md).
 
 ## Appendix A: DDIA learning guide
 

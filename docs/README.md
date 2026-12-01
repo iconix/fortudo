@@ -30,11 +30,10 @@ The `docs/` root contains this index only.
 
 - [Regression history audit through PR #141](architecture/2026-11-history-audit/README.md)
 - [Production subsystem map](architecture/PRODUCTION-SUBSYSTEMS.md)
-- [Architecture Assessment](architecture/ARCHITECTURE-ASSESSMENT.md)
 - [Offline Client Migration Safety](architecture/OFFLINE-CLIENT-MIGRATION-SAFETY.md)
 - [Room Identity and Access Risk](architecture/ROOM-IDENTITY-AND-ACCESS-RISK.md)
-- [dat-411 recovery blockers and proposed fixes](architecture/DAT-411-RECOVERY-REVIEW.md)
-- [Cloud deletion-marker expiry reproduction and proposal](architecture/TOMBSTONE-RETENTION-REVIEW.md)
+- [dat-411 recovery incident and read-compatibility findings](architecture/DAT-411-RECOVERY-REVIEW.md)
+- [Cloud deletion-marker expiry reproduction and implemented safeguards](architecture/TOMBSTONE-RETENTION-REVIEW.md)
 
 ### Operations
 
