@@ -1218,6 +1218,13 @@ export async function deleteUnscheduledTask(taskId, confirmed = false) {
     return deleteTask(taskIndex, confirmed || tasks[taskIndex].confirmingDelete);
 }
 
+export function forgetConsumedBacklogTask(taskId) {
+    const keep = (task) => task.id !== taskId || task.type !== 'unscheduled';
+    tasks = tasks.filter(keep);
+    durableTaskSnapshot = durableTaskSnapshot.filter(keep);
+    invalidateTaskCaches();
+}
+
 export function consumeUnscheduledTask(taskId) {
     return deleteUnscheduledTask(taskId, true);
 }
