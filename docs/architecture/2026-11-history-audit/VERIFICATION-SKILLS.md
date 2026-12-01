@@ -2,6 +2,12 @@
 
 The audit keeps a verification skill when a change to the clock, fixture, persistence boundary or observation point can make an ordinary passing run misleading **and** there is a repeatable comparison that exposes the difference. The skill tells a contributor when to repeat the comparison and what a genuine historical failure looks like. CI still owns the executable assertion.
 
+| | Regression test | Verification skill |
+|---|---|---|
+| Question it answers | “Would CI catch this behavior changing?” | “If I change this subsystem, how do I know the check still exercises the original failure?” |
+| What belongs there | Executable setup, actions, and assertions about observable outcomes. | The trigger for replaying it, the historical revision, the command, the expected failure, and the limits of what the replay proves. |
+| When it earns its keep | The failure can be reproduced and the expected outcome is clear. | A normal green test run leaves an important question open, and answering it requires steps a contributor is unlikely to infer. |
+
 The inventory is the [evidence register](EVIDENCE.md), its [source index](README.md), and the subsequent scheduling, startup and taxonomy follow-ups. The four existing skills live on their owning PRs. The seven new skills below live in this audit PR. Most model files live on sibling PRs. Fetch the owning PR before creating the disposable worktree at the revision named in the skill (for example, `git fetch origin refs/pull/164/head`). Use the candidate's own build for its final run. A check on a sibling PR protects a release once that check is integrated and collected there.
 
 ## Existing skills
