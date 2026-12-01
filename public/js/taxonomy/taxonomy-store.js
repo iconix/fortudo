@@ -174,7 +174,10 @@ export function replaceTaxonomyState(nextState) {
     categories = normalizeCategories(nextState?.categories, groups, true);
 }
 
-export async function persistTaxonomyState(storageOptions = {}) {
+export async function persistTaxonomyState(
+    storageOptions = {},
+    snapshot = getMutableTaxonomyState()
+) {
     const currentGroupIds = new Set(groups.map((group) => group.id));
     const currentCategoryIds = new Set(categories.map((category) => category.id));
     groupExtensions = new Map([...groupExtensions].filter(([id]) => currentGroupIds.has(id)));
@@ -186,10 +189,10 @@ export async function persistTaxonomyState(storageOptions = {}) {
         id: TAXONOMY_CONFIG_ID,
         schemaVersion: TAXONOMY_SCHEMA_VERSION,
         identityVersion: TAXONOMY_IDENTITY_VERSION,
-        groups: groups.map((group) =>
+        groups: snapshot.groups.map((group) =>
             mergeExtensions(groupExtensions.get(group.id), cloneGroup(group))
         ),
-        categories: categories.map((category) =>
+        categories: snapshot.categories.map((category) =>
             mergeExtensions(categoryExtensions.get(category.id), cloneCategory(category))
         )
     });

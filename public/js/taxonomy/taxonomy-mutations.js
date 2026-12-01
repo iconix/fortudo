@@ -167,16 +167,41 @@ async function persistRecordStatus(record, status, archivedAt) {
     return cloneRecord(record);
 }
 
-async function deleteUnreferencedRecord(records, record, kind) {
-    const reason = formatReferenceBlock(
-        { ...record, kind },
-        await getTaxonomyReferenceCounts(record)
-    );
-    if (reason) throw new Error(reason);
-    const index = records.indexOf(record);
-    if (index < 0) return;
-    records.splice(index, 1);
-    await persistTaxonomyState();
+const pendingDeletes = new WeakMap();
+
+function ensureGroupHasNoChildren(state, group) {
+    if (state.categories.some((category) => category.groupId === group.id)) {
+        throw new Error(`Group "${group.key}" still has child categories`);
+    }
+}
+
+function deleteUnreferencedRecord(state, collection, record, kind) {
+    const previous = pendingDeletes.get(state.groups) || Promise.resolve();
+    async function remove() {
+        const records = state[collection];
+        function checkCurrentState() {
+            if (getMutableTaxonomyState().groups !== state.groups) {
+                throw new Error('Taxonomy changed. Review the record before deleting it.');
+            }
+        }
+        checkCurrentState();
+        if (!records.includes(record)) return;
+        const reason = formatReferenceBlock(
+            { ...record, kind },
+            await getTaxonomyReferenceCounts(record)
+        );
+        checkCurrentState();
+        if (reason) throw new Error(reason);
+        if (collection === 'groups') ensureGroupHasNoChildren(state, record);
+        await persistTaxonomyState(
+            {},
+            { ...state, [collection]: records.filter((entry) => entry !== record) }
+        );
+        records.splice(records.indexOf(record), 1);
+    }
+    const next = previous.then(remove, remove);
+    pendingDeletes.set(state.groups, next);
+    return next;
 }
 
 function formatReferenceBlock(record, counts) {
@@ -196,11 +221,8 @@ export async function deleteGroup(key) {
     const state = getMutableTaxonomyState();
     const group = requireRecord(state.groups, key, 'Group');
 
-    if (state.categories.some((category) => category.groupId === group.id)) {
-        throw new Error(`Group "${key}" still has child categories`);
-    }
-
-    return deleteUnreferencedRecord(state.groups, group, 'Group');
+    ensureGroupHasNoChildren(state, group);
+    return deleteUnreferencedRecord(state, 'groups', group, 'Group');
 }
 
 export async function addCategory(input) {
@@ -348,7 +370,7 @@ export async function deleteCategory(key) {
     const state = getMutableTaxonomyState();
     const category = requireRecord(state.categories, key, 'Category');
 
-    return deleteUnreferencedRecord(state.categories, category, 'Category');
+    return deleteUnreferencedRecord(state, 'categories', category, 'Category');
 }
 
 function getChildCategories(groupId) {

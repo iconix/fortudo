@@ -27,7 +27,11 @@ import {
 } from '../public/js/storage.js';
 import { COLOR_FAMILIES } from '../public/js/category-colors.js';
 import { loadTaxonomy } from '../public/js/taxonomy/taxonomy-store.js';
-import { getGroupByKey, getCategoryByKey } from '../public/js/taxonomy/taxonomy-selectors.js';
+import {
+    getTaxonomySnapshot,
+    getGroupByKey,
+    getCategoryByKey
+} from '../public/js/taxonomy/taxonomy-selectors.js';
 import {
     addGroup,
     updateGroup,
@@ -304,15 +308,75 @@ describe('taxonomy-mutations', () => {
         await expect(deleteCategory('work/deep')).rejects.toThrow('referenced by tasks');
     });
 
-    test('overlapping deletes of one category preserve its neighbor after reload', async () => {
-        await initAndLoadTaxonomy();
-        const neighbor = getCategoryByKey('work/meetings');
-        await Promise.allSettled([deleteCategory('work/deep'), deleteCategory('work/deep')]);
+    describe('overlapping taxonomy deletes', () => {
+        test.each([
+            ['personal', 'personal'],
+            ['personal', 'break'],
+            ['break', 'personal'],
+            ['work/deep', 'work/deep'],
+            ['work/deep', 'work/meetings'],
+            ['work/meetings', 'work/deep'],
+            ['personal', 'work/deep'],
+            ['work/deep', 'personal'],
+            ['work', 'work/deep'],
+            ['work/deep', 'work']
+        ])(
+            '%s then %s preserves exactly the expected records after reload',
+            async (first, second) => {
+                await initAndLoadTaxonomy();
+                await addGroup({ label: 'Neighbor', colorFamily: 'amber' });
+                const before = getTaxonomySnapshot();
+                const targets = [first, second];
+                const deletable = new Set(targets.filter((key) => key !== 'work'));
+                const expected = Object.fromEntries(
+                    Object.entries(before).map(([kind, records]) => [
+                        kind,
+                        records.filter((record) => !deletable.has(record.key))
+                    ])
+                );
 
-        expect(getCategoryByKey(neighbor.key)).toMatchObject({ id: neighbor.id });
-        await loadTaxonomy();
-        expect(getCategoryByKey('work/deep')).toBeNull();
-        expect(getCategoryByKey(neighbor.key)).toMatchObject({ id: neighbor.id });
+                const outcomes = await Promise.allSettled(
+                    targets.map((key) =>
+                        before.groups.some((group) => group.key === key)
+                            ? deleteGroup(key)
+                            : deleteCategory(key)
+                    )
+                );
+                const inMemory = getTaxonomySnapshot();
+                await loadTaxonomy();
+                expect(getTaxonomySnapshot()).toEqual(expected);
+                expect(inMemory).toEqual(expected);
+                expect(
+                    outcomes.map((outcome) =>
+                        outcome.status === 'fulfilled' ? 'deleted' : outcome.reason.message
+                    )
+                ).toEqual(
+                    targets.map((key) =>
+                        key === 'work' ? 'Group "work" still has child categories' : 'deleted'
+                    )
+                );
+            }
+        );
+    });
+
+    test('a failed category delete preserves its record while the next group delete commits', async () => {
+        await initAndLoadTaxonomy();
+        const category = getCategoryByKey('work/deep');
+        const write = jest
+            .spyOn(require('../public/js/storage.js'), 'putConfig')
+            .mockRejectedValueOnce(new Error('Write interrupted'));
+        try {
+            const first = deleteCategory(category.key);
+            const second = deleteGroup('personal');
+            await expect(first).rejects.toThrow('Write interrupted');
+            await second;
+            expect(getCategoryByKey(category.key)).toEqual(category);
+            await loadTaxonomy();
+            expect(getCategoryByKey(category.key)).toEqual(category);
+            expect(getGroupByKey('personal')).toBeNull();
+        } finally {
+            write.mockRestore();
+        }
     });
 
     test('hard deletion checks activities and the running timer by opaque identity', async () => {
