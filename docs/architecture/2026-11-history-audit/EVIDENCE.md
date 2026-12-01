@@ -165,6 +165,41 @@ git switch --detach 744774e
 npm test -- --runInBand --runTestsByPath "${suites[@]}"
 ```
 
+## Overlapping group and category deletes
+
+The single-category replay above missed a conflict between two *different* deletions. Groups and categories share one PouchDB config document. At the earlier #175 head, two valid deletions could read the same revision. The first write committed, the second returned HTTP 409, and the second target reappeared on reload. Looking up a record again before splicing fixed the same-record case, but could not prevent that write conflict.
+
+The same ten cases ran on each revision with the PouchDB memory adapter. Each starts two calls without awaiting the first, waits for both outcomes, reloads the taxonomy from the database, and compares **every group and category** with the expected records, including IDs. It also checks the pre-reload snapshot and each caller's outcome. The seeded `work` group has several children, so deleting `work/deep` still leaves it ineligible for deletion.
+
+| Overlapping calls | Main, `7a9a7c7` | Earlier #175, `744774e` | Fixed #175, `ef4c2f3` |
+| --- | --- | --- | --- |
+| Same group twice (`personal`), or same category twice (`work/deep`) | The target stayed deleted on reload and the neighbor survived on disk. Before reload, the neighbor (`break` or `work/meetings`) was missing in memory. Second call returned 409. | Both calls fulfilled. Only the target disappeared, before and after reload. | Same result as earlier #175. |
+| Different groups (`personal`, `break`), in each order | Only the first target stayed deleted after reload. Second call returned 409. | Same as main. | Both calls fulfilled. Both targets stayed deleted in either order. |
+| Different categories (`work/deep`, `work/meetings`), in each order | Only the first target stayed deleted after reload. Second call returned 409. | Same as main. | Both calls fulfilled. Both targets stayed deleted in either order. |
+| Unrelated group and category (`personal`, `work/deep`), in each order | Only the first target stayed deleted after reload. Second call returned 409. | Same as main. | Both calls fulfilled. Both targets stayed deleted in either order. |
+| Parent and child (`work`, `work/deep`), in each order | Parent delete rejected because it still had children. Only the child was removed. | Same as main. | Same as main. |
+| **Ten-case result** | **2 passed, 8 failed** | **4 passed, 6 failed** | **10 passed** |
+
+An eleventh case interrupts the first category write and allows the pending group delete to finish. On both older revisions the category call rejected, yet both records were absent after reload: the subsequent group write included the failed in-memory category removal. On the fix, the category keeps its ID and the group stays deleted. The fixed paths serialize deletes within one loaded taxonomy, persist the proposed snapshot, and update memory after the write succeeds. This replay exercises one client and one room. [Fix and replay in #175](https://github.com/iconix/fortudo/pull/175/commits/ef4c2f34e47ccbc2a985d7c54aa17d0974f5e6bf)
+
+### Rerun the eleven deletion cases
+
+Use Bash or Git Bash in a fresh worktree. Only the regression test file is brought across revisions. The first two Jest invocations should fail; the expected pass counts across all eleven are 2, 4, and 11 respectively.
+
+```bash
+git fetch origin main refs/pull/175/head
+git worktree add --detach ../fortudo-taxonomy-delete-replay 7a9a7c7
+cd ../fortudo-taxonomy-delete-replay
+npm ci
+suite=__tests__/taxonomy-mutations.test.js
+for rev in 7a9a7c7 744774e ef4c2f3; do
+    git switch --detach "$rev" || break
+    git restore --source=ef4c2f3 --worktree -- "$suite" || break
+    npm test -- --runInBand --runTestsByPath "$suite" -t 'overlapping taxonomy deletes|a failed category delete'
+    git restore --worktree -- "$suite" || break
+done
+```
+
 ## Failure modes recorded in the docs
 
 | What can go wrong | Evidence and current coverage |
