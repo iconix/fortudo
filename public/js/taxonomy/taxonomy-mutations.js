@@ -167,7 +167,24 @@ async function persistRecordStatus(record, status, archivedAt) {
     return cloneRecord(record);
 }
 
-const pendingDeletes = new WeakMap();
+const pendingCategoryAddsAndDeletes = new WeakMap();
+
+function checkCurrentState(state) {
+    if (getMutableTaxonomyState().groups !== state.groups) {
+        throw new Error('Taxonomy changed. Review the record before changing it.');
+    }
+}
+
+function queueCategoryAddOrDelete(state, mutate) {
+    const previous = pendingCategoryAddsAndDeletes.get(state.groups) || Promise.resolve();
+    const run = () => {
+        checkCurrentState(state);
+        return mutate();
+    };
+    const next = previous.then(run, run);
+    pendingCategoryAddsAndDeletes.set(state.groups, next);
+    return next;
+}
 
 function ensureGroupHasNoChildren(state, group) {
     if (state.categories.some((category) => category.groupId === group.id)) {
@@ -176,21 +193,14 @@ function ensureGroupHasNoChildren(state, group) {
 }
 
 function deleteUnreferencedRecord(state, collection, record, kind) {
-    const previous = pendingDeletes.get(state.groups) || Promise.resolve();
-    async function remove() {
+    return queueCategoryAddOrDelete(state, async () => {
         const records = state[collection];
-        function checkCurrentState() {
-            if (getMutableTaxonomyState().groups !== state.groups) {
-                throw new Error('Taxonomy changed. Review the record before deleting it.');
-            }
-        }
-        checkCurrentState();
         if (!records.includes(record)) return;
         const reason = formatReferenceBlock(
             { ...record, kind },
             await getTaxonomyReferenceCounts(record)
         );
-        checkCurrentState();
+        checkCurrentState(state);
         if (reason) throw new Error(reason);
         if (collection === 'groups') ensureGroupHasNoChildren(state, record);
         await persistTaxonomyState(
@@ -198,10 +208,7 @@ function deleteUnreferencedRecord(state, collection, record, kind) {
             { ...state, [collection]: records.filter((entry) => entry !== record) }
         );
         records.splice(records.indexOf(record), 1);
-    }
-    const next = previous.then(remove, remove);
-    pendingDeletes.set(state.groups, next);
-    return next;
+    });
 }
 
 function formatReferenceBlock(record, counts) {
@@ -237,35 +244,38 @@ export async function addCategory(input) {
     }
 
     const state = getMutableTaxonomyState();
-    let group = state.groups.find((entry) => entry.key === requestedGroupKey);
-    if (!group) {
-        if (!input.allowCreateGroup) {
-            throw new Error(`Group "${requestedGroupKey}" not found`);
+    const groupExisted = state.groups.some((entry) => entry.key === requestedGroupKey);
+    return queueCategoryAddOrDelete(state, async () => {
+        let group = state.groups.find((entry) => entry.key === requestedGroupKey);
+        if (!group) {
+            if (groupExisted || !input.allowCreateGroup) {
+                throw new Error(`Group "${requestedGroupKey}" not found`);
+            }
+
+            const compatibilityLabel = input.groupLabel?.trim();
+            if (!compatibilityLabel) {
+                throw new Error('Group label is required');
+            }
+            ensureActiveGroupLabelAvailable(compatibilityLabel);
+            group = makeGroup({
+                label: compatibilityLabel,
+                colorFamily: inferFamilyFromColor(input.color, 'blue'),
+                color: input.color || null
+            });
+            state.groups.push(group);
         }
-
-        const compatibilityLabel = input.groupLabel?.trim();
-        if (!compatibilityLabel) {
-            throw new Error('Group label is required');
+        if (group.status !== 'active') {
+            throw new Error('New categories require an active group');
         }
-        ensureActiveGroupLabelAvailable(compatibilityLabel);
-        group = makeGroup({
-            label: compatibilityLabel,
-            colorFamily: inferFamilyFromColor(input.color, 'blue'),
-            color: input.color || null
-        });
-        state.groups.push(group);
-    }
-    if (group.status !== 'active') {
-        throw new Error('New categories require an active group');
-    }
-    ensureActiveCategoryLabelAvailable(group.id, label);
+        ensureActiveCategoryLabelAvailable(group.id, label);
 
-    const category = makeCategory({ group, label, color: input.color || null });
-    ensureKeyAvailable(category.key, `Category "${category.key}" already exists`);
-    state.categories.push(category);
+        const category = makeCategory({ group, label, color: input.color || null });
+        ensureKeyAvailable(category.key, `Category "${category.key}" already exists`);
+        state.categories.push(category);
 
-    await persistTaxonomyState();
-    return cloneRecord(category);
+        await persistTaxonomyState();
+        return cloneRecord(category);
+    });
 }
 
 export async function updateCategory(key, updates) {

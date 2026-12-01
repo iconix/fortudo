@@ -445,7 +445,7 @@ export function generateLockedConflictMessage(newTask, validationResult) {
             const startTime = extractTimeFromDateTime(new Date(lockedTask.startDateTime));
             const endTime = extractTimeFromDateTime(new Date(lockedTask.endDateTime));
             lines.push(
-                `  Ã¢â‚¬Â¢ ${lockedTask.description} (locked) at ${convertTo12HourTime(startTime)} - ${convertTo12HourTime(endTime)}`
+                `  • ${lockedTask.description} (locked) at ${convertTo12HourTime(startTime)} - ${convertTo12HourTime(endTime)}`
             );
         }
     }
@@ -460,7 +460,7 @@ export function generateLockedConflictMessage(newTask, validationResult) {
             const gapStart = extractTimeFromDateTime(new Date(gap.start));
             const gapEnd = extractTimeFromDateTime(new Date(gap.end));
             lines.push(
-                `  Ã¢â‚¬Â¢ ${convertTo12HourTime(gapStart)} - ${convertTo12HourTime(gapEnd)} (${gap.durationMinutes} min available)`
+                `  • ${convertTo12HourTime(gapStart)} - ${convertTo12HourTime(gapEnd)} (${gap.durationMinutes} min available)`
             );
         }
     } else {

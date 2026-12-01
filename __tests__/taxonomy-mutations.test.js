@@ -21,6 +21,7 @@ jest.mock('../public/js/sync-manager.js', () => ({
 import {
     initStorage,
     destroyStorage,
+    getDb,
     putTask,
     putActivity,
     putConfig
@@ -357,6 +358,59 @@ describe('taxonomy-mutations', () => {
                 );
             }
         );
+    });
+
+    test.each([true, false])('child creation during a group delete (commit=%s)', async (commit) => {
+        await initAndLoadTaxonomy();
+        const before = getTaxonomySnapshot();
+        const db = getDb();
+        const put = db.put.bind(db);
+        let entered, release, deletion;
+        const writing = new Promise((resolve) => {
+            entered = resolve;
+        });
+        const gate = new Promise((resolve) => {
+            release = resolve;
+        });
+        const blocked = jest
+            .spyOn(db, 'put')
+            .mockImplementationOnce(async (...args) => {
+                entered();
+                await gate;
+                if (!commit) throw new Error('Interrupted group deletion');
+                return put(...args);
+            })
+            .mockImplementationOnce(async (...args) => {
+                await deletion.catch(() => {});
+                return put(...args);
+            });
+        try {
+            deletion = deleteGroup('personal');
+            await writing;
+            const creation = addCategory({ groupKey: 'personal', label: 'Concurrent child' });
+            const outcomes = Promise.allSettled([deletion, creation]);
+            release();
+            const [removed, added] = await outcomes;
+            expect(removed.status).toBe(commit ? 'fulfilled' : 'rejected');
+            if (commit) {
+                expect(added.status).toBe('rejected');
+                expect(getTaxonomySnapshot().categories).toEqual(before.categories);
+                expect(getGroupByKey('personal')).toBeNull();
+            } else {
+                expect(getGroupByKey('personal')).toBeTruthy();
+                expect(added.status).toBe('fulfilled');
+                expect(
+                    getTaxonomySnapshot().categories.filter((c) => c.label === 'Concurrent child')
+                ).toHaveLength(1);
+            }
+            await addGroup({ label: 'Unrelated group' });
+            const after = getTaxonomySnapshot();
+            await loadTaxonomy();
+            expect(getTaxonomySnapshot()).toEqual(after);
+        } finally {
+            release();
+            blocked.mockRestore();
+        }
     });
 
     test('a failed category delete preserves its record while the next group delete commits', async () => {
