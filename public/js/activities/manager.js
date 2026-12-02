@@ -6,7 +6,11 @@ import {
     loadActivities as loadActivitiesFromStorage,
     deleteActivity as deleteActivityFromStorage
 } from '../storage.js';
-import { extractDateFromDateTime, extractTimeFromDateTime } from '../utils.js';
+import {
+    extractDateFromDateTime,
+    extractTimeFromDateTime,
+    getNextLocalMidnight
+} from '../utils.js';
 import {
     loadRunningActivityConfig,
     saveRunningActivityConfig,
@@ -65,7 +69,8 @@ function clampTimerEndDateTime(startDateTime, requestedEndDateTime) {
     const startMs = new Date(startDateTime).getTime();
     const requestedMs = new Date(requestedEndDateTime).getTime();
     const clampedMs = Number.isNaN(requestedMs) ? startMs : Math.max(startMs, requestedMs);
-    return new Date(clampedMs).toISOString();
+    const midnight = getNextLocalMidnight(startDateTime);
+    return new Date(Math.min(clampedMs, midnight.getTime())).toISOString();
 }
 
 function calculateDurationMinutes(startDateTime, endDateTime) {

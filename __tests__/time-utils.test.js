@@ -11,6 +11,7 @@ import {
     convertTo12HourTime,
     convertTo24HourTime,
     getCurrentTimeRounded,
+    getNextLocalMidnight,
     extractDateFromDateTime,
     timeToDateTime,
     calculateEndDateTime,
@@ -18,6 +19,12 @@ import {
 } from '../public/js/utils.js';
 
 describe('Time Utility Functions', () => {
+    test('the next local midnight is the start of the next calendar day', () => {
+        const start = new Date(2026, 11, 31, 23, 15);
+        expect(getNextLocalMidnight(start)).toEqual(new Date(2027, 0, 1));
+        expect(start.getHours()).toBe(23);
+    });
+
     test('calculateMinutes converts time string to minutes correctly', () => {
         expect(calculateMinutes('00:00')).toBe(0);
         expect(calculateMinutes('01:00')).toBe(60);

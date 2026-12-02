@@ -68,7 +68,12 @@ def test_queued_timer_edit_at_midnight(app_server, interrupt, midnights_crossed)
                             rows.filter(row => row.doc.docType === 'activity').length];
                 }""")
                 assert stored == ["Original", "2026-12-01T23:00:00.000Z", 0]
-                return
+                page.locator("#ok-custom-alert-modal").click()
+                desc.fill("Corrected")
+                desc.press("Tab")
+                start.fill("23:15")
+                start.press("Tab")
+                page.locator("#timer-stop-btn").click()
             page.wait_for_function("""async () => {
                 const { getRunningActivity } = await import('/js/activities/manager.js');
                 return !getRunningActivity();
