@@ -32,6 +32,7 @@ let activities = [];
 let runningActivity = null;
 let timerStopInFlight = false;
 let pendingTimerEdit = null;
+let timerSession = 0;
 
 function cloneActivity(activity) {
     return activity ? { ...activity } : activity;
@@ -105,6 +106,7 @@ export function resetActivityState() {
     activities = [];
     runningActivity = null;
     pendingTimerEdit = null;
+    timerSession++;
     timerStopInFlight = false;
 }
 
@@ -667,8 +669,25 @@ export function createActivityFromTask(task) {
     };
 }
 
+function sameRunningTimerState(left, right) {
+    if (!left || !right) return left === right;
+    // Legacy configs omit optional fields that the live editor represents as null.
+    return [...new Set([...Object.keys(left), ...Object.keys(right)])].every(
+        (key) => (left[key] ?? null) === (right[key] ?? null)
+    );
+}
+
 export async function loadRunningActivity() {
-    runningActivity = await loadRunningActivityConfig();
+    const session = timerSession;
+    const previous = runningActivity;
+    const loaded = await loadRunningActivityConfig();
+    if (
+        session === timerSession &&
+        runningActivity === previous &&
+        !sameRunningTimerState(previous, loaded)
+    ) {
+        runningActivity = loaded;
+    }
     return getRunningActivity();
 }
 
@@ -751,10 +770,10 @@ export async function stopTimerAt(
     endDateTime,
     { consumeSourceTask = false, ...storageOptions } = {}
 ) {
-    if (pendingTimerEdit) {
+    while (pendingTimerEdit) {
         const edit = pendingTimerEdit;
         await edit.saved;
-        if (runningActivity !== edit.next) {
+        if (timerSession !== edit.session || runningActivity !== edit.next) {
             return { success: false, reason: 'The running timer changed before it could stop.' };
         }
     }
@@ -849,6 +868,26 @@ export async function stopTimerAt(
 }
 
 export async function updateRunningActivity(updates = {}) {
+    const session = timerSession;
+    const previous = pendingTimerEdit;
+    const edit = { session, next: runningActivity };
+    edit.saved = applyRunningActivityEdit(updates, edit, previous);
+    pendingTimerEdit = edit;
+    try {
+        return await edit.saved;
+    } finally {
+        if (pendingTimerEdit === edit) pendingTimerEdit = null;
+    }
+}
+
+async function applyRunningActivityEdit(updates, edit, previous) {
+    if (previous) {
+        await previous.saved.catch(() => {});
+        if (runningActivity !== previous.next || timerSession !== edit.session) {
+            return { success: false, reason: 'The running timer changed before the edit.' };
+        }
+    }
+    edit.next = runningActivity;
     if (!runningActivity) {
         return { success: false, reason: 'No timer is currently running.' };
     }
@@ -888,22 +927,14 @@ export async function updateRunningActivity(updates = {}) {
         sourceTaskId: runningActivity.sourceTaskId || null
     };
 
-    const edit = {
-        next: nextRunningActivity,
-        saved: saveRunningActivityConfig(nextRunningActivity)
-    };
-    pendingTimerEdit = edit;
-    try {
-        await edit.saved;
-        if (runningActivity !== timer) {
-            return {
-                success: false,
-                reason: 'The running timer changed before the edit finished.'
-            };
-        }
-        runningActivity = nextRunningActivity;
-        return { success: true, runningActivity: getRunningActivity() };
-    } finally {
-        if (pendingTimerEdit === edit) pendingTimerEdit = null;
+    await saveRunningActivityConfig(nextRunningActivity);
+    if (
+        timerSession !== edit.session ||
+        (runningActivity !== timer && !sameRunningTimerState(runningActivity, nextRunningActivity))
+    ) {
+        return { success: false, reason: 'The running timer changed before the edit finished.' };
     }
+    runningActivity = nextRunningActivity;
+    edit.next = runningActivity;
+    return { success: true, runningActivity: getRunningActivity() };
 }

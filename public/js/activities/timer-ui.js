@@ -100,10 +100,7 @@ function stopElapsedCounter() {
     timerUiState.lastSummaryElapsedMinutes = null;
 }
 
-function queueTimerMutation(mutation) {
-    const operation = timerUiState.pendingMutation
-        ? timerUiState.pendingMutation.catch(() => {}).then(() => mutation())
-        : Promise.resolve(mutation());
+function trackTimerMutation(operation) {
     const trackedOperation = operation.catch(() => {});
     timerUiState.pendingMutation = trackedOperation;
     trackedOperation.finally(() => {
@@ -581,7 +578,7 @@ export function initializeTimerUI(deps) {
     if (timerDescriptionInput instanceof HTMLInputElement) {
         bindTimerField(timerDescriptionInput, signal, () => {
             const previousValue = getRunningActivity()?.description || '';
-            void queueTimerMutation(() =>
+            trackTimerMutation(
                 updateRunningActivity({ description: timerDescriptionInput.value }).then(
                     (result) => {
                         if (result?.success && result.runningActivity) {
@@ -607,7 +604,7 @@ export function initializeTimerUI(deps) {
         );
         bindTimerField(timerCategorySelect, signal, () => {
             const previousValue = getRunningActivity()?.category || '';
-            void queueTimerMutation(() =>
+            trackTimerMutation(
                 updateRunningActivity({ category: timerCategorySelect.value || null }).then(
                     (result) => {
                         if (result?.success && result.runningActivity) {
@@ -648,7 +645,7 @@ export function initializeTimerUI(deps) {
             const [hours, minutes] = timerStartTimeInput.value.split(':').map(Number);
             nextStartDate.setHours(hours, minutes, 0, 0);
 
-            void queueTimerMutation(() =>
+            trackTimerMutation(
                 updateRunningActivity({ startDateTime: nextStartDate.toISOString() }).then(
                     (result) => {
                         if (result?.success && result.runningActivity) {

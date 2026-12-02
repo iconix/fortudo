@@ -139,3 +139,41 @@ test('an interrupted edit leaves Stop retryable without committing a stale draft
     await updateRunningActivity({ description: 'Corrected' });
     expect((await stopTimerAt(end)).activity.description).toBe('Corrected');
 });
+
+test('in-flight edit and stop survive refreshing the same timer', async () => {
+    await initStorage('refresh-edit-stop', { adapter: 'memory' });
+    await putConfig({
+        id: RUNNING_ACTIVITY_CONFIG_ID,
+        activityId: 'activity-current',
+        description: 'Original',
+        startDateTime: start
+    });
+    await loadRunningActivity();
+    const db = getDb();
+    const put = db.put.bind(db);
+    let release, ready;
+    const entered = new Promise((resolve) => {
+        ready = resolve;
+    });
+    jest.spyOn(db, 'put').mockImplementationOnce(async (doc, ...args) => {
+        await new Promise((resolve) => {
+            release = resolve;
+            ready();
+        });
+        return put(doc, ...args);
+    });
+    const editing = updateRunningActivity({ description: 'Corrected' });
+    await entered;
+    await loadRunningActivity();
+    const stopping = stopTimerAt(end);
+    release();
+    const results = await Promise.all([editing, stopping]);
+    expect(results.map((result) => result.success)).toEqual([true, true]);
+    resetActivityState();
+    await loadActivitiesState();
+    await loadRunningActivity();
+    expect(getRunningActivity()).toBeNull();
+    expect(getActivityState()).toMatchObject([
+        { id: 'activity-current', description: 'Corrected', endDateTime: end }
+    ]);
+});
