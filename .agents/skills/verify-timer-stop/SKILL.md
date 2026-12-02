@@ -34,3 +34,8 @@ write paths in `public/js/storage.js`. Last checked against base `7a9a7c7` with
 manager blob `02f9c3ea912b26381a2c2c917620fcc8a1a47ed5`. If a write moves,
 review the corresponding interruption and its persisted result before advancing
 the coverage anchor.
+
+To replay an edit racing a lifecycle stop, run the candidate model on production code from
+`2878585` with `-t "Stop saves the description"`. Both operations reported success there,
+but after reload the activity still contained the original description. The fixed path
+waits for the edit write before reading the timer and retains the requested stop time.

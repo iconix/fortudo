@@ -31,6 +31,7 @@ import {
 let activities = [];
 let runningActivity = null;
 let timerStopInFlight = false;
+let pendingTimerEdit = null;
 
 function cloneActivity(activity) {
     return activity ? { ...activity } : activity;
@@ -103,6 +104,7 @@ function replaceState(nextActivities = []) {
 export function resetActivityState() {
     activities = [];
     runningActivity = null;
+    pendingTimerEdit = null;
     timerStopInFlight = false;
 }
 
@@ -749,10 +751,17 @@ export async function stopTimerAt(
     endDateTime,
     { consumeSourceTask = false, ...storageOptions } = {}
 ) {
+    if (pendingTimerEdit) {
+        const edit = pendingTimerEdit;
+        await edit.saved;
+        if (runningActivity !== edit.next) {
+            return { success: false, reason: 'The running timer changed before it could stop.' };
+        }
+    }
+
     if (timerStopInFlight) {
         return { success: false, reason: 'Timer stop is already in progress.' };
     }
-
     if (!runningActivity) {
         return { success: false, reason: 'No timer is currently running.' };
     }
@@ -879,8 +888,22 @@ export async function updateRunningActivity(updates = {}) {
         sourceTaskId: runningActivity.sourceTaskId || null
     };
 
-    await saveRunningActivityConfig(nextRunningActivity);
-
-    runningActivity = nextRunningActivity;
-    return { success: true, runningActivity: getRunningActivity() };
+    const edit = {
+        next: nextRunningActivity,
+        saved: saveRunningActivityConfig(nextRunningActivity)
+    };
+    pendingTimerEdit = edit;
+    try {
+        await edit.saved;
+        if (runningActivity !== timer) {
+            return {
+                success: false,
+                reason: 'The running timer changed before the edit finished.'
+            };
+        }
+        runningActivity = nextRunningActivity;
+        return { success: true, runningActivity: getRunningActivity() };
+    } finally {
+        if (pendingTimerEdit === edit) pendingTimerEdit = null;
+    }
 }
