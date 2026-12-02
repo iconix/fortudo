@@ -8,10 +8,10 @@
 import {
     calculateMinutes,
     calculateHoursAndMinutes,
-    calculate24HourTimeFromMinutes,
     convertTo12HourTime,
     convertTo24HourTime,
     getCurrentTimeRounded,
+    getNextLocalMidnight,
     extractDateFromDateTime,
     timeToDateTime,
     calculateEndDateTime,
@@ -19,6 +19,12 @@ import {
 } from '../public/js/utils.js';
 
 describe('Time Utility Functions', () => {
+    test('the next local midnight is the start of the next calendar day', () => {
+        const start = new Date(2026, 11, 31, 23, 15);
+        expect(getNextLocalMidnight(start)).toEqual(new Date(2027, 0, 1));
+        expect(start.getHours()).toBe(23);
+    });
+
     test('calculateMinutes converts time string to minutes correctly', () => {
         expect(calculateMinutes('00:00')).toBe(0);
         expect(calculateMinutes('01:00')).toBe(60);
@@ -37,19 +43,6 @@ describe('Time Utility Functions', () => {
         expect(calculateHoursAndMinutes(90)).toBe('1h 30m');
         expect(calculateHoursAndMinutes(120)).toBe('2h');
         expect(calculateHoursAndMinutes(150)).toBe('2h 30m');
-    });
-
-    test('calculate24HourTimeFromMinutes converts minutes to 24-hour format', () => {
-        expect(calculate24HourTimeFromMinutes(0)).toBe('00:00');
-        expect(calculate24HourTimeFromMinutes(60)).toBe('01:00');
-        expect(calculate24HourTimeFromMinutes(90)).toBe('01:30');
-        expect(calculate24HourTimeFromMinutes(570)).toBe('09:30');
-        expect(calculate24HourTimeFromMinutes(885)).toBe('14:45');
-        expect(calculate24HourTimeFromMinutes(1439)).toBe('23:59');
-
-        // Edge cases
-        expect(calculate24HourTimeFromMinutes(1440)).toBe('00:00'); // Midnight next day
-        expect(calculate24HourTimeFromMinutes(1500)).toBe('01:00'); // 1 AM next day
     });
 
     test('convertTo24HourTime converts 12-hour time to 24-hour format', () => {

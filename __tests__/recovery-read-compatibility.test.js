@@ -204,3 +204,27 @@ describe('recovery read compatibility without writer metadata', () => {
         expect(JSON.stringify(result)).not.toContain('Saved work');
     });
 });
+
+test('writer metadata and unrelated JSON never change a recovery decision or its input', () => {
+    const writers = [undefined, null, {}, { version: 1 }, { version: 9 }];
+    const records = [
+        task,
+        { ...task, type: 'scheduled', ...interval, duration: 30 },
+        { ...task, docType: 'activity', ...interval, duration: 30 },
+        { _id: 'config-settings', docType: 'config', activitiesEnabled: true },
+        { ...task, _deleted: true },
+        { _id: '_design/previous', views: {} }
+    ];
+    for (const record of records) {
+        for (const writerContract of writers) {
+            for (const extension of [false, 0, '', ['legacy', { value: 1 }]]) {
+                const doc = { ...record, extension, writerContract };
+                const before = JSON.stringify(doc);
+                expect(validateRecoveryDocument(doc)).toEqual({ ok: true });
+                expect(JSON.stringify(doc)).toBe(before);
+                const invalid = { ...doc, _id: '' };
+                expect(validateRecoveryDocument(invalid).ok).toBe(false);
+            }
+        }
+    }
+});

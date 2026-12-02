@@ -37,6 +37,13 @@ export function extractTimeFromDateTime(dateObj) {
     return dateObj.toTimeString().substring(0, 5);
 }
 
+/** Returns midnight at the end of the supplied local calendar day. */
+export function getNextLocalMidnight(dateTime) {
+    const midnight = new Date(dateTime);
+    midnight.setHours(24, 0, 0, 0);
+    return midnight;
+}
+
 /**
  * Extract date portion from DateTime string
  * @param {Date} dateObj - Date object
@@ -156,18 +163,6 @@ export function parseDuration(hours, minutes, options = {}) {
     }
 
     return { valid: true, duration };
-}
-
-/**
- * Convert minutes to 24-hour time format
- * @param {number} minutes - Total minutes
- * @returns {string} - Time in 24-hour format (HH:MM)
- */
-export function calculate24HourTimeFromMinutes(minutes) {
-    // mod handles cases where minutes is beyond a day
-    const h = Math.floor(minutes / 60) % 24;
-    const m = minutes % 60;
-    return `${h.toString().padStart(2, '0')}:${m.toString().padStart(2, '0')}`;
 }
 
 /**
@@ -360,4 +355,8 @@ export function getThemeForTaskType(taskType) {
         return 'sky';
     }
     return 'slate';
+}
+
+export function formatLocalClockTime(dateTime) {
+    return convertTo12HourTime(extractTimeFromDateTime(new Date(dateTime)));
 }

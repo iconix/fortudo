@@ -90,73 +90,6 @@ export function createActivityAppCallbacks({
     };
 }
 
-function initializeActivityListEventHandlers(activityListElement, { signal, refreshUI }) {
-    if (!activityListElement) {
-        return;
-    }
-
-    activityListElement.addEventListener(
-        'submit',
-        (event) => {
-            handleActivityListSubmit(event, {
-                refreshUI
-            });
-        },
-        { signal }
-    );
-    activityListElement.addEventListener(
-        'keydown',
-        (event) => {
-            handleActivityListKeydown(event, {
-                refreshUI
-            });
-        },
-        { signal }
-    );
-    activityListElement.addEventListener('input', handleActivityListInput, { signal });
-    activityListElement.addEventListener(
-        'click',
-        (event) => {
-            if (handleOverlapRepairClick(event, { refreshUI })) {
-                event.stopPropagation();
-            }
-        },
-        { signal }
-    );
-}
-
-function initializeInsightsTrendEventHandlers(trendsElement, { signal, renderInsights }) {
-    if (!trendsElement) {
-        return;
-    }
-
-    trendsElement.addEventListener(
-        'click',
-        (event) => {
-            const rangeButton = event.target.closest(
-                '[data-trend-range-start][data-trend-range-end]'
-            );
-            if (rangeButton) {
-                setInsightsTrendDateRange({
-                    startDate: rangeButton.dataset.trendRangeStart,
-                    endDate: rangeButton.dataset.trendRangeEnd
-                });
-                renderInsights();
-                return;
-            }
-
-            const dayButton = event.target.closest('[data-trend-day]');
-            if (!dayButton) {
-                return;
-            }
-
-            setInsightsSelectedDate(dayButton.dataset.trendDay);
-            renderInsights();
-        },
-        { signal }
-    );
-}
-
 function getRepairedActivitiesMessage(count) {
     return count === 1 ? 'Repaired 1 overlap.' : `Repaired ${count} overlaps.`;
 }
@@ -235,53 +168,6 @@ function handleOverlapRepairClick(event, { refreshUI }) {
     return true;
 }
 
-function initializeInsightsActivityLogEventHandlers(
-    logElement,
-    { signal, refreshUI, renderInsights }
-) {
-    if (!logElement) {
-        return;
-    }
-
-    logElement.addEventListener(
-        'click',
-        (event) => {
-            if (handleOverlapRepairClick(event, { refreshUI })) {
-                return;
-            }
-
-            const showMoreButton = event.target.closest('[data-show-more-activities]');
-            if (!showMoreButton) {
-                return;
-            }
-
-            expandInsightsActivityLogLimit(50);
-            renderInsights();
-        },
-        { signal }
-    );
-}
-
-function initializeInsightsTimelineEventHandlers(timelineElement, { signal, renderInsights }) {
-    if (!timelineElement) {
-        return;
-    }
-
-    timelineElement.addEventListener(
-        'click',
-        (event) => {
-            const block = event.target.closest('[data-timeline-block-id]');
-            if (!block) {
-                return;
-            }
-
-            setSelectedTimelineBlock(block.dataset.timelineBlockId);
-            renderInsights();
-        },
-        { signal }
-    );
-}
-
 /**
  * Initialize Activities event handlers and timer UI for the current app lifecycle.
  * @param {Object} options
@@ -303,26 +189,46 @@ export function initializeActivityUi({
         refreshActivitySummary: () => refreshTodayActivitySummary(getActivitiesEnabled())
     });
 
-    initializeActivityListEventHandlers(document.getElementById('activity-list'), {
-        signal,
-        refreshUI
+    function listen(id, type, handle) {
+        document.getElementById(id)?.addEventListener(type, handle, { signal });
+    }
+
+    for (const id of ['activity-list', 'insights-activity-list']) {
+        listen(id, 'submit', (event) => handleActivityListSubmit(event, { refreshUI }));
+        listen(id, 'keydown', (event) => handleActivityListKeydown(event, { refreshUI }));
+        listen(id, 'input', handleActivityListInput);
+        listen(id, 'click', (event) => {
+            if (handleOverlapRepairClick(event, { refreshUI })) event.stopPropagation();
+        });
+    }
+
+    listen('insights-trends', 'click', ({ target }) => {
+        const range = target.closest('[data-trend-range-start][data-trend-range-end]');
+        if (range) {
+            setInsightsTrendDateRange({
+                startDate: range.dataset.trendRangeStart,
+                endDate: range.dataset.trendRangeEnd
+            });
+        } else {
+            const day = target.closest('[data-trend-day]');
+            if (!day) return;
+            setInsightsSelectedDate(day.dataset.trendDay);
+        }
+        renderInsights();
     });
-    initializeActivityListEventHandlers(document.getElementById('insights-activity-list'), {
-        signal,
-        refreshUI
+    listen('insights-timeline', 'click', ({ target }) => {
+        const block = target.closest('[data-timeline-block-id]');
+        if (block) {
+            setSelectedTimelineBlock(block.dataset.timelineBlockId);
+            renderInsights();
+        }
     });
-    initializeInsightsTrendEventHandlers(document.getElementById('insights-trends'), {
-        signal,
-        renderInsights
-    });
-    initializeInsightsTimelineEventHandlers(document.getElementById('insights-timeline'), {
-        signal,
-        renderInsights
-    });
-    initializeInsightsActivityLogEventHandlers(document.getElementById('insights-activity-log'), {
-        signal,
-        refreshUI,
-        renderInsights
+    listen('insights-activity-log', 'click', (event) => {
+        if (handleOverlapRepairClick(event, { refreshUI })) return;
+        if (event.target.closest('[data-show-more-activities]')) {
+            expandInsightsActivityLogLimit(50);
+            renderInsights();
+        }
     });
 }
 

@@ -1110,7 +1110,7 @@ class PreviewWaitHelperTests(unittest.TestCase):
         input_locator = FakeLocator()
         input_locator.value = ""
         input_locator.text_values = []
-        page = FakePage({"#activity-edit-description": input_locator})
+        page = FakePage({'form[data-activity-edit] [name="description"]': input_locator})
 
         original_input_value = input_locator.input_value
         calls = {"count": 0}
@@ -1125,9 +1125,9 @@ class PreviewWaitHelperTests(unittest.TestCase):
 
         result = wait_for_input_value(
             page,
-            "#activity-edit-description",
+            'form[data-activity-edit] [name="description"]',
             "Playwright editable activity",
-            description="activity edit modal description preload",
+            description="inline activity description preload",
             timeout_s=0.05,
             interval_s=0,
         )

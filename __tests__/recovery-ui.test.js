@@ -61,14 +61,14 @@ describe('guided repair dialog', () => {
             expect(document.querySelector('.recovery-retry').textContent).toContain(
                 'Cloud is busy'
             );
-            await jest.advanceTimersByTimeAsync(3000);
+            jest.advanceTimersByTime(3000);
             session.onProgress({ phase: 'retry-settled', retryId: 1 });
             expect(document.querySelector('.recovery-retry').textContent).toBe('');
             expect(document.querySelector('.recovery-progress').textContent).toContain('Comparing');
             expect(document.querySelector('dialog').textContent).toContain(
                 'Last progress: 3 seconds ago.'
             );
-            await jest.advanceTimersByTimeAsync(117000);
+            jest.advanceTimersByTime(117000);
             expect(document.querySelector('.recovery-stall').textContent).toContain(
                 'Still waiting'
             );
@@ -137,11 +137,11 @@ describe('guided repair dialog', () => {
                 '20 records received'
             );
             expect(document.querySelector('.recovery-progress').textContent).not.toContain('%');
-            await jest.advanceTimersByTimeAsync(30000);
+            jest.advanceTimersByTime(30000);
             expect(document.querySelector('.recovery-stall').textContent).toBe('');
-            await jest.advanceTimersByTimeAsync(89000);
+            jest.advanceTimersByTime(89000);
             expect(document.querySelector('.recovery-stall').textContent).toBe('');
-            await jest.advanceTimersByTimeAsync(1000);
+            jest.advanceTimersByTime(1000);
             expect(document.querySelector('.recovery-stall').textContent).toBe(
                 'Still waiting for a response. Your original copy is kept.'
             );
@@ -152,7 +152,7 @@ describe('guided repair dialog', () => {
             expect(document.querySelector('dialog').textContent).toContain(
                 'Still waiting for a response. Your original copy is kept.'
             );
-            await jest.advanceTimersByTimeAsync(4000);
+            jest.advanceTimersByTime(4000);
             expect(document.querySelector('dialog').textContent).toContain(
                 'Retrying cloud request'
             );
@@ -169,10 +169,10 @@ describe('guided repair dialog', () => {
             expect(document.querySelector('.recovery-progress').textContent).toContain('25 of 25');
             expect(document.querySelector('.recovery-stall').textContent).toBe('');
             expect(document.querySelector('.recovery-retry').textContent).toBe('');
-            await jest.advanceTimersByTimeAsync(119000);
+            jest.advanceTimersByTime(119000);
             expect(document.querySelector('.recovery-stall').textContent).toBe('');
             session.onProgress({ phase: 'comparing-cloud' });
-            await jest.advanceTimersByTimeAsync(1000);
+            jest.advanceTimersByTime(1000);
             expect(document.querySelector('.recovery-stall').textContent).toBe('');
             finish();
             await jest.advanceTimersByTimeAsync(0);

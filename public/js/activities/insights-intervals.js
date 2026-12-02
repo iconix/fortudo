@@ -1,5 +1,5 @@
 import { extractDateFromDateTime } from '../utils.js';
-import { roundDurationMilliseconds } from './duration.js';
+import { MILLISECONDS_PER_MINUTE, roundDurationMilliseconds } from './duration.js';
 
 /**
  * Parses a YYYY-MM-DD value as a local midnight date.
@@ -173,4 +173,17 @@ export function getLastLocalDaysDateRange(today = new Date(), days) {
 
 function isPointWithinInterval(point, visibleInterval) {
     return point >= visibleInterval.start && point < visibleInterval.end;
+}
+
+/** Ignore sub-minute differences while retaining the offset of each instant. */
+export function hasDisplayedMinuteOverlap(start, end) {
+    return (
+        Math.floor(new Date(start).getTime() / MILLISECONDS_PER_MINUTE) <
+        Math.floor(new Date(end).getTime() / MILLISECONDS_PER_MINUTE)
+    );
+}
+
+/** Only saved, completed activities contribute to the historical views. */
+export function isCompletedActivity(item) {
+    return item.docType === 'activity' && Boolean(item.endDateTime);
 }

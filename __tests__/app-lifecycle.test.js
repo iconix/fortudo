@@ -454,6 +454,28 @@ describe('app room/session lifecycle', () => {
         expect(deps.refreshStartTimeField).toHaveBeenCalledTimes(1);
     });
 
+    test.each([1, 2, 4])(
+        'a timer stops at its first midnight after sleeping %i days',
+        async (days) => {
+            const started = new Date(2026, 3, 21, 23, 30);
+            jest.setSystemTime(started);
+            const { deps, lifecycle } = createLifecycle({
+                getRunningActivity: () => ({ startDateTime: started.toISOString() })
+            });
+            const lifetime = new AbortController();
+            try {
+                lifecycle.start({ signal: lifetime.signal });
+                jest.setSystemTime(new Date(2026, 3, 21 + days, 9));
+                await jest.advanceTimersByTimeAsync(1000);
+                expect(deps.stopTimerAt.mock.calls).toEqual([
+                    [new Date(2026, 3, 22).toISOString()]
+                ]);
+            } finally {
+                lifetime.abort();
+            }
+        }
+    );
+
     test('defers midnight mutations until initial hydration is complete', async () => {
         jest.setSystemTime(new Date('2026-04-21T23:59:59'));
         let preparationPending = true;

@@ -1,4 +1,4 @@
-import { extractDateFromDateTime } from './utils.js';
+import { extractDateFromDateTime, getNextLocalMidnight } from './utils.js';
 
 export function createRoomSessionLifecycle({
     loadAppState,
@@ -45,30 +45,14 @@ export function createRoomSessionLifecycle({
         return isPersistenceAllowed?.() !== false && isStoragePreparationPending?.() !== true;
     }
 
-    function getNextLocalMidnight(dateTime) {
-        const boundary = new Date(dateTime);
-        if (Number.isNaN(boundary.getTime())) {
-            return null;
-        }
-
-        boundary.setHours(24, 0, 0, 0);
-        return boundary;
-    }
-
     function getStaleRunningTimerBoundary(now = new Date()) {
         const runningActivity = getRunningActivity();
         if (!getActivitiesEnabled() || !runningActivity?.startDateTime) {
             return null;
         }
 
-        const startDate = extractDateFromDateTime(new Date(runningActivity.startDateTime));
-        const currentDate = extractDateFromDateTime(now);
-
-        if (startDate === currentDate) {
-            return null;
-        }
-
-        return getNextLocalMidnight(runningActivity.startDateTime);
+        const boundary = getNextLocalMidnight(runningActivity.startDateTime);
+        return boundary <= now ? boundary : null;
     }
 
     async function stopStaleRunningTimerIfNeeded(now = new Date()) {
@@ -240,10 +224,9 @@ export function createRoomSessionLifecycle({
                     });
                 });
 
-                if (getActivitiesEnabled() && getRunningActivity() && !midnightTimerStopInFlight) {
+                const midnightBoundary = getStaleRunningTimerBoundary(rolloverAt);
+                if (midnightBoundary && !midnightTimerStopInFlight) {
                     midnightTimerStopInFlight = true;
-                    const midnightBoundary = new Date(rolloverAt);
-                    midnightBoundary.setHours(0, 0, 0, 0);
 
                     stopTimerAt(midnightBoundary.toISOString())
                         .then((result) => {
