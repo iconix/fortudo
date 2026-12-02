@@ -159,18 +159,6 @@ export function parseDuration(hours, minutes, options = {}) {
 }
 
 /**
- * Convert minutes to 24-hour time format
- * @param {number} minutes - Total minutes
- * @returns {string} - Time in 24-hour format (HH:MM)
- */
-export function calculate24HourTimeFromMinutes(minutes) {
-    // mod handles cases where minutes is beyond a day
-    const h = Math.floor(minutes / 60) % 24;
-    const m = minutes % 60;
-    return `${h.toString().padStart(2, '0')}:${m.toString().padStart(2, '0')}`;
-}
-
-/**
  * Convert a 12-hour time string to 24-hour format
  * @param {string} time12Hour - Time in 12-hour format (HH:MM AM/PM)
  * @returns {string} - Time in 24-hour format (HH:MM)
@@ -360,4 +348,8 @@ export function getThemeForTaskType(taskType) {
         return 'sky';
     }
     return 'slate';
+}
+
+export function formatLocalClockTime(dateTime) {
+    return convertTo12HourTime(extractTimeFromDateTime(new Date(dateTime)));
 }

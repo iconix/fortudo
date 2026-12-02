@@ -19,6 +19,7 @@ import {
     initializeCategoryDropdownListener,
     getTaskFormElement,
     focusTaskDescriptionInput,
+    getReviewedOverlap,
     setupEndTimeHint,
     setupOverlapWarning
 } from './tasks/form-utils.js';
@@ -275,9 +276,9 @@ async function bootRoom(roomCode) {
                 return;
             }
             const overlapEl = document.getElementById('overlap-warning');
-            const reschedulePreApproved = !!(overlapEl && overlapEl.textContent.trim());
+            const matchesReviewedOverlap = getReviewedOverlap(overlapEl);
             await handleAddTaskProcess(taskFormElement, taskData, {
-                reschedulePreApproved
+                matchesReviewedOverlap
             });
         }
     });
@@ -492,7 +493,8 @@ function initAndBootApp(roomCode) {
     return roomBootQueue.enqueue(() => bootRoom(roomCode));
 }
 
-document.addEventListener('DOMContentLoaded', async () => {
+/** @returns {Promise<void>} Resolves after showing room entry or booting the active room. */
+export async function startApp() {
     renderCopyrightYear();
 
     registerServiceWorker({
@@ -533,4 +535,6 @@ document.addEventListener('DOMContentLoaded', async () => {
         return;
     }
     await initAndBootApp(activeRoom);
-});
+}
+
+document.addEventListener('DOMContentLoaded', startApp);

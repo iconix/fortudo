@@ -18,7 +18,7 @@ import { getThemeForTaskType, logger } from '../utils.js';
  * @param {Object} initialTaskData - Extracted form data
  */
 export async function handleAddTaskProcess(formElement, initialTaskData, options = {}) {
-    const { reschedulePreApproved = false } = options;
+    const { matchesReviewedOverlap } = options;
     const theme = getThemeForTaskType(initialTaskData.taskType);
 
     let operationResult = await addTask(initialTaskData);
@@ -49,6 +49,7 @@ export async function handleAddTaskProcess(formElement, initialTaskData, options
                     {
                         ...initialTaskData,
                         id: operationResult.taskObjectToAdd?.id,
+                        startDateTime: operationResult.taskObjectToAdd?.startDateTime,
                         _skipAdjustCheck: true
                     },
                     false
@@ -63,6 +64,7 @@ export async function handleAddTaskProcess(formElement, initialTaskData, options
                 {
                     ...initialTaskData,
                     id: operationResult.taskObjectToAdd?.id,
+                    startDateTime: operationResult.taskObjectToAdd?.startDateTime,
                     _skipAdjustCheck: true
                 },
                 false
@@ -92,6 +94,7 @@ export async function handleAddTaskProcess(formElement, initialTaskData, options
                     {
                         ...initialTaskData,
                         id: operationResult.taskObjectToAdd?.id,
+                        startDateTime: operationResult.taskObjectToAdd?.startDateTime,
                         _skipCompletedCheck: true
                     },
                     false
@@ -115,7 +118,11 @@ export async function handleAddTaskProcess(formElement, initialTaskData, options
     ) {
         const userConfirmedShift = await askConfirmation(operationResult.reason, undefined, theme);
         if (userConfirmedShift && operationResult.context?.resubmissionTaskData) {
-            operationResult = await addTask(operationResult.context.resubmissionTaskData, true);
+            operationResult = await addTask(
+                operationResult.context.resubmissionTaskData,
+                true,
+                operationResult.review
+            );
         } else {
             showAlert(
                 'Task not added as the proposed shift due to a locked task was declined.',
@@ -132,11 +139,12 @@ export async function handleAddTaskProcess(formElement, initialTaskData, options
         operationResult.confirmationType === 'RESCHEDULE_OVERLAPS_UNLOCKED_OTHERS'
     ) {
         const userConfirmedReschedule =
-            reschedulePreApproved ||
+            matchesReviewedOverlap?.(operationResult.proposedTask, operationResult.review) ||
             (await askConfirmation(operationResult.reason, undefined, theme));
         if (userConfirmedReschedule && operationResult.proposedTask) {
             operationResult = await confirmAddTaskAndReschedule({
-                proposedTask: operationResult.proposedTask
+                proposedTask: operationResult.proposedTask,
+                review: operationResult.review
             });
         } else {
             showAlert('Task not added as rescheduling of other tasks was declined.', theme);

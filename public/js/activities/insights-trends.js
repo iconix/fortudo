@@ -1,12 +1,9 @@
-import {
-    getGroupById,
-    getGroupByKey,
-    resolveCategoryKey,
-    resolveCategoryReference
-} from '../taxonomy/taxonomy-selectors.js';
+import { addCategoryDuration } from './summary.js';
+import { getInsightCategory } from './insights-category.js';
 import { extractDateFromDateTime } from '../utils.js';
 import { detectActivityDataIssues, getActivityIdsForIssue } from './insights-issues.js';
 import {
+    isCompletedActivity,
     getDateRangeInterval,
     getDayInterval,
     getDurationCapableInterval,
@@ -49,7 +46,7 @@ export function buildTrendModel({
             continue;
         }
 
-        const categoryMeta = getParentGroupMeta(activityItem);
+        const categoryMeta = getInsightCategory(activityItem, { parent: true });
 
         for (const dailyBucket of dailyBuckets.values()) {
             const bucketInterval = getDayInterval(dailyBucket.date);
@@ -134,73 +131,6 @@ function buildDailyBuckets(dateRange) {
     return buckets;
 }
 
-function getParentGroupMeta(activityItem) {
-    const resolved =
-        typeof resolveCategoryReference === 'function'
-            ? resolveCategoryReference(activityItem)
-            : activityItem.category
-              ? resolveCategoryKey(activityItem.category)
-              : null;
-
-    if (!resolved) {
-        return {
-            key: 'uncategorized',
-            label: 'Uncategorized',
-            color: '#64748b'
-        };
-    }
-
-    if (!resolved.record) {
-        return {
-            key: `unknown-category:${activityItem.categoryId || activityItem.category || 'missing'}`,
-            label: 'Unknown category',
-            color: '#64748b',
-            isIntegrityIssue: true
-        };
-    }
-
-    if (resolved.kind === 'group') {
-        return {
-            key: resolved.record.id || resolved.record.key,
-            label: resolved.record.label,
-            color: resolved.record.color
-        };
-    }
-
-    const parentGroup =
-        (typeof getGroupById === 'function' ? getGroupById(resolved.record.groupId) : null) ||
-        getGroupByKey(resolved.record.groupKey);
-
-    if (parentGroup) {
-        return {
-            key: parentGroup.id || parentGroup.key,
-            label: parentGroup.label,
-            color: parentGroup.color
-        };
-    }
-
-    return {
-        key: `unknown-category:${resolved.record.id || resolved.record.key}`,
-        label: 'Unknown category',
-        color: '#64748b',
-        isIntegrityIssue: true
-    };
-}
-
-function addCategoryDuration(categoryMap, categoryMeta, durationMilliseconds) {
-    const existing = categoryMap.get(categoryMeta.key);
-
-    if (existing) {
-        existing.durationMilliseconds += durationMilliseconds;
-        return;
-    }
-
-    categoryMap.set(categoryMeta.key, {
-        ...categoryMeta,
-        durationMilliseconds
-    });
-}
-
 function sortCategoryEntries(categoryMap) {
     return [...categoryMap.values()]
         .map(({ durationMilliseconds, ...entry }) => ({
@@ -210,8 +140,4 @@ function sortCategoryEntries(categoryMap) {
         .sort(
             (left, right) => right.minutes - left.minutes || left.label.localeCompare(right.label)
         );
-}
-
-function isCompletedActivity(activityItem) {
-    return activityItem.docType === 'activity' && Boolean(activityItem.endDateTime);
 }

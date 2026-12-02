@@ -38,7 +38,6 @@ import {
     refreshUnscheduledSequenceState,
     hydrateUnscheduledSequenceState,
     setTaskInlineEditing,
-    resetAllInlineEditingFlags,
     consumeUnscheduledTask,
     toggleUnscheduledTaskCompleteState,
     unscheduleTask
@@ -219,7 +218,31 @@ describe('Task Management Functions (task-manager.js)', () => {
             expect(mockPersistUnscheduledSequenceDocument).not.toHaveBeenCalled();
         });
 
-        test('does not report deletion success after a partial delete failure', async () => {
+        test.each([adjustAndCompleteTask, truncateCompletedTask])(
+            '%p reports a failed end-time write and retains the saved duration',
+            async (changeEndTime) => {
+                const task = createTaskWithDateTime({
+                    id: 'timed',
+                    startTime: '09:00',
+                    duration: 60
+                });
+                task.status = 'completed';
+                updateTaskState([task]);
+                mockLoadTasks.mockResolvedValue([{ ...task }]);
+                mockPutTasks.mockRejectedValueOnce(new Error('Quota exceeded'));
+                const end = new Date(Date.parse(task.startDateTime) + 30 * 60000).toISOString();
+                expect(await changeEndTime(task.id, end)).toMatchObject({
+                    success: false,
+                    persistenceFailed: true
+                });
+                expect(getTaskState()[0].duration).toBe(60);
+            }
+        );
+
+        test.each([
+            ['delete', () => deleteTask(0, true)],
+            ['consume', () => consumeUnscheduledTask('durable-delete')]
+        ])('%s reports a partial deletion failure', async (_name, remove) => {
             const durableTask = {
                 id: 'durable-delete',
                 type: 'unscheduled',
@@ -233,7 +256,7 @@ describe('Task Management Functions (task-manager.js)', () => {
             mockDeleteTasks.mockRejectedValueOnce(new Error('Document update conflict'));
             mockLoadTasks.mockResolvedValueOnce([durableTask]);
 
-            const result = await deleteTask(0, true);
+            const result = await remove();
 
             expect(result).toMatchObject({
                 success: false,
@@ -576,6 +599,30 @@ describe('Task Management Functions (task-manager.js)', () => {
             expect(checkOverlap(newTask, tasksWithSelf).map((t) => t.description)).toEqual(['T1']);
         });
     });
+
+    test.each(['sss', 'ssu', 'sus', 'suu', 'uss', 'usu', 'uus', 'uuu'])(
+        'all three tasks survive creation in one millisecond for %s',
+        async (kinds) => {
+            jest.useFakeTimers({ now: 1800000000000 });
+            try {
+                for (const [index, kind] of [...kinds].entries()) {
+                    const result = await addTask({
+                        taskType: kind === 's' ? 'scheduled' : 'unscheduled',
+                        description: String(index),
+                        startTime: ['09:00', '10:00', '11:00'][index],
+                        duration: 30,
+                        _skipAdjustCheck: true
+                    });
+                    expect(result.success).toBe(true);
+                }
+                const tasks = getTaskState();
+                expect(tasks.map((task) => task.description).sort()).toEqual(['0', '1', '2']);
+                expect(new Set(tasks.map((task) => task.id)).size).toBe(3);
+            } finally {
+                jest.useRealTimers();
+            }
+        }
+    );
 
     describe('Sorted Tasks Caching', () => {
         test('should maintain sort order when accessing tasks multiple times', async () => {
@@ -1034,7 +1081,7 @@ describe('Task Management Functions (task-manager.js)', () => {
                 unscheduledTaskId: unscheduledTask.id,
                 scheduledTaskData: {
                     description: 'Unscheduled Contract Task',
-                    startTime: '09:30',
+                    startDateTime: timeToDateTime('09:30'),
                     duration: 45,
                     taskType: 'scheduled',
                     category: 'work/deep'
@@ -2351,51 +2398,41 @@ describe('Task Management Functions (task-manager.js)', () => {
     });
 
     describe('Performance Characteristics', () => {
-        test('should handle large numbers of tasks efficiently', async () => {
-            const startTime = performance.now();
-
-            // Create 100 tasks
-            const tasks = [];
-            for (let i = 0; i < 100; i++) {
-                const hour = 9 + Math.floor(i / 10);
-                const minute = (i % 10) * 6; // 0, 6, 12, 18, 24, 30, 36, 42, 48, 54
-                const timeStr = `${hour.toString().padStart(2, '0')}:${minute.toString().padStart(2, '0')}`;
-
-                tasks.push(
-                    createTaskWithDateTime({
-                        description: `Task ${i}`,
-                        startTime: timeStr,
-                        duration: 30,
-                        status: 'incomplete',
-                        editing: false,
-                        confirmingDelete: false
-                    })
-                );
-            }
-
-            updateTaskState(tasks);
-
-            // Perform multiple operations that would trigger sorting and overlap detection
-            for (let i = 0; i < 10; i++) {
-                getTaskState(); // Should use cached sorting
-
-                // Test overlap detection
-                const testTask = createTaskWithDateTime({
-                    description: 'Test',
-                    startTime: '10:00',
-                    duration: 30,
-                    status: 'incomplete',
-                    editing: false,
-                    confirmingDelete: false
+        test('reuses the sorted schedule across reads and refreshes it after a change', () => {
+            const day = new Date(2026, 0, 15, 12);
+            const tasks = Array.from({ length: 100 }, (_, i) => {
+                const hour = String(9 + Math.floor(i / 10)).padStart(2, '0');
+                const minute = String((i % 10) * 6).padStart(2, '0');
+                return createTaskWithDateTime({
+                    id: `task-${i}`,
+                    description: `Task ${i}`,
+                    date: '2026-01-15',
+                    startTime: `${hour}:${minute}`,
+                    duration: 30
                 });
-                checkOverlap(testTask, getTaskState());
+            });
+            updateTaskState([...tasks].reverse());
+            expect(getTodaysScheduledTasks(day)).toEqual(tasks);
+
+            const sort = jest.spyOn(Array.prototype, 'sort');
+            let reads;
+            let sorts;
+            try {
+                reads = Array.from({ length: 10 }, () => getTodaysScheduledTasks(day));
+                sorts = sort.mock.contexts.filter((items) =>
+                    items.some((item) => item?.id === 'task-0')
+                ).length;
+            } finally {
+                sort.mockRestore();
             }
+            expect(sorts).toBe(0);
+            for (const schedule of reads) expect(schedule).toEqual(tasks);
 
-            const endTime = performance.now();
-            const duration = endTime - startTime;
+            const probe = { ...tasks[10], id: 'probe' };
+            expect(checkOverlap(probe, reads[0])).toEqual(tasks.slice(6, 15));
 
-            // Should complete in reasonable time (less than 100ms for 100 tasks)
-            expect(duration).toBeLessThan(100);
+            updateTaskState([tasks[20], tasks[10]]);
+            expect(getTodaysScheduledTasks(day)).toEqual([tasks[10], tasks[20]]);
         });
     });
 
@@ -2813,10 +2850,7 @@ describe('Task Management Functions (task-manager.js)', () => {
     });
 
     describe('Reset Flags Functions', () => {
-        const {
-            resetAllConfirmingDeleteFlags,
-            resetAllEditingFlags
-        } = require('../public/js/tasks/manager.js');
+        const { resetAllConfirmingDeleteFlags } = require('../public/js/tasks/manager.js');
 
         test('resetAllConfirmingDeleteFlags returns false when no flags to reset', async () => {
             const task = createTaskWithDateTime({
@@ -2847,37 +2881,6 @@ describe('Task Management Functions (task-manager.js)', () => {
             const result = resetAllConfirmingDeleteFlags();
             expect(result).toBe(true);
             expect(getTaskState()[0].confirmingDelete).toBe(false);
-        });
-
-        test('resetAllEditingFlags returns false when no flags to reset', async () => {
-            const task = createTaskWithDateTime({
-                description: 'Test',
-                startTime: '10:00',
-                duration: 30,
-                status: 'incomplete',
-                editing: false,
-                confirmingDelete: false
-            });
-            updateTaskState([task]);
-
-            const result = resetAllEditingFlags();
-            expect(result).toBe(false);
-        });
-
-        test('resetAllEditingFlags returns true and resets flags', async () => {
-            const task = createTaskWithDateTime({
-                description: 'Test',
-                startTime: '10:00',
-                duration: 30,
-                status: 'incomplete',
-                editing: true,
-                confirmingDelete: false
-            });
-            updateTaskState([task]);
-
-            const result = resetAllEditingFlags();
-            expect(result).toBe(true);
-            expect(getTaskState()[0].editing).toBe(false);
         });
     });
 
@@ -3565,42 +3568,6 @@ describe('Task Management Functions (task-manager.js)', () => {
             setTaskInlineEditing(task1.id, false);
 
             expect(getTaskState()[0].isEditingInline).toBe(false);
-        });
-    });
-
-    describe('resetAllInlineEditingFlags', () => {
-        test('resets all editing flags and returns true when flags were set', async () => {
-            const task1 = {
-                ...createTaskWithTimes('09:00', '10:00', 'Task A'),
-                isEditingInline: true
-            };
-            const task2 = {
-                ...createTaskWithTimes('10:00', '11:00', 'Task B'),
-                isEditingInline: true
-            };
-            updateTaskState([task1, task2]);
-
-            const changed = resetAllInlineEditingFlags();
-
-            expect(changed).toBe(true);
-            expect(getTaskState()[0].isEditingInline).toBe(false);
-            expect(getTaskState()[1].isEditingInline).toBe(false);
-        });
-
-        test('returns false when no flags were set', async () => {
-            const task1 = {
-                ...createTaskWithTimes('09:00', '10:00', 'Task A'),
-                isEditingInline: false
-            };
-            updateTaskState([task1]);
-
-            const changed = resetAllInlineEditingFlags();
-            expect(changed).toBe(false);
-        });
-
-        test('returns false when no tasks exist', async () => {
-            updateTaskState([]);
-            expect(resetAllInlineEditingFlags()).toBe(false);
         });
     });
 });

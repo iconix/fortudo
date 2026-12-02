@@ -21,13 +21,18 @@ jest.mock('../public/js/sync-manager.js', () => ({
 import {
     initStorage,
     destroyStorage,
+    getDb,
     putTask,
     putActivity,
     putConfig
 } from '../public/js/storage.js';
 import { COLOR_FAMILIES } from '../public/js/category-colors.js';
 import { loadTaxonomy } from '../public/js/taxonomy/taxonomy-store.js';
-import { getGroupByKey, getCategoryByKey } from '../public/js/taxonomy/taxonomy-selectors.js';
+import {
+    getTaxonomySnapshot,
+    getGroupByKey,
+    getCategoryByKey
+} from '../public/js/taxonomy/taxonomy-selectors.js';
 import {
     addGroup,
     updateGroup,
@@ -302,6 +307,130 @@ describe('taxonomy-mutations', () => {
         });
 
         await expect(deleteCategory('work/deep')).rejects.toThrow('referenced by tasks');
+    });
+
+    describe('overlapping taxonomy deletes', () => {
+        test.each([
+            ['personal', 'personal'],
+            ['personal', 'break'],
+            ['break', 'personal'],
+            ['work/deep', 'work/deep'],
+            ['work/deep', 'work/meetings'],
+            ['work/meetings', 'work/deep'],
+            ['personal', 'work/deep'],
+            ['work/deep', 'personal'],
+            ['work', 'work/deep'],
+            ['work/deep', 'work']
+        ])(
+            '%s then %s preserves exactly the expected records after reload',
+            async (first, second) => {
+                await initAndLoadTaxonomy();
+                await addGroup({ label: 'Neighbor', colorFamily: 'amber' });
+                const before = getTaxonomySnapshot();
+                const targets = [first, second];
+                const deletable = new Set(targets.filter((key) => key !== 'work'));
+                const expected = Object.fromEntries(
+                    Object.entries(before).map(([kind, records]) => [
+                        kind,
+                        records.filter((record) => !deletable.has(record.key))
+                    ])
+                );
+
+                const outcomes = await Promise.allSettled(
+                    targets.map((key) =>
+                        before.groups.some((group) => group.key === key)
+                            ? deleteGroup(key)
+                            : deleteCategory(key)
+                    )
+                );
+                const inMemory = getTaxonomySnapshot();
+                await loadTaxonomy();
+                expect(getTaxonomySnapshot()).toEqual(expected);
+                expect(inMemory).toEqual(expected);
+                expect(
+                    outcomes.map((outcome) =>
+                        outcome.status === 'fulfilled' ? 'deleted' : outcome.reason.message
+                    )
+                ).toEqual(
+                    targets.map((key) =>
+                        key === 'work' ? 'Group "work" still has child categories' : 'deleted'
+                    )
+                );
+            }
+        );
+    });
+
+    test.each([true, false])('child creation during a group delete (commit=%s)', async (commit) => {
+        await initAndLoadTaxonomy();
+        const before = getTaxonomySnapshot();
+        const db = getDb();
+        const put = db.put.bind(db);
+        let entered, release, deletion;
+        const writing = new Promise((resolve) => {
+            entered = resolve;
+        });
+        const gate = new Promise((resolve) => {
+            release = resolve;
+        });
+        const blocked = jest
+            .spyOn(db, 'put')
+            .mockImplementationOnce(async (...args) => {
+                entered();
+                await gate;
+                if (!commit) throw new Error('Interrupted group deletion');
+                return put(...args);
+            })
+            .mockImplementationOnce(async (...args) => {
+                await deletion.catch(() => {});
+                return put(...args);
+            });
+        try {
+            deletion = deleteGroup('personal');
+            await writing;
+            const creation = addCategory({ groupKey: 'personal', label: 'Concurrent child' });
+            const outcomes = Promise.allSettled([deletion, creation]);
+            release();
+            const [removed, added] = await outcomes;
+            expect(removed.status).toBe(commit ? 'fulfilled' : 'rejected');
+            if (commit) {
+                expect(added.status).toBe('rejected');
+                expect(getTaxonomySnapshot().categories).toEqual(before.categories);
+                expect(getGroupByKey('personal')).toBeNull();
+            } else {
+                expect(getGroupByKey('personal')).toBeTruthy();
+                expect(added.status).toBe('fulfilled');
+                expect(
+                    getTaxonomySnapshot().categories.filter((c) => c.label === 'Concurrent child')
+                ).toHaveLength(1);
+            }
+            await addGroup({ label: 'Unrelated group' });
+            const after = getTaxonomySnapshot();
+            await loadTaxonomy();
+            expect(getTaxonomySnapshot()).toEqual(after);
+        } finally {
+            release();
+            blocked.mockRestore();
+        }
+    });
+
+    test('a failed category delete preserves its record while the next group delete commits', async () => {
+        await initAndLoadTaxonomy();
+        const category = getCategoryByKey('work/deep');
+        const write = jest
+            .spyOn(require('../public/js/storage.js'), 'putConfig')
+            .mockRejectedValueOnce(new Error('Write interrupted'));
+        try {
+            const first = deleteCategory(category.key);
+            const second = deleteGroup('personal');
+            await expect(first).rejects.toThrow('Write interrupted');
+            await second;
+            expect(getCategoryByKey(category.key)).toEqual(category);
+            await loadTaxonomy();
+            expect(getCategoryByKey(category.key)).toEqual(category);
+            expect(getGroupByKey('personal')).toBeNull();
+        } finally {
+            write.mockRestore();
+        }
     });
 
     test('hard deletion checks activities and the running timer by opaque identity', async () => {

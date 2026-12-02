@@ -6,7 +6,7 @@ import {
     extractTimeFromDateTime
 } from './utils.js';
 import { getTaskState } from './tasks/manager.js';
-import { setupEndTimeHint, setupOverlapWarning } from './tasks/form-utils.js';
+import { getReviewedOverlap, setupEndTimeHint, setupOverlapWarning } from './tasks/form-utils.js';
 
 // --- Modal Elements ---
 const customAlertModal = document.getElementById('custom-alert-modal');
@@ -34,13 +34,6 @@ const modalDurationHoursInput = scheduleModalForm
 const modalDurationMinutesInput = scheduleModalForm
     ? scheduleModalForm.querySelector('input[name="modal-duration-minutes"]')
     : null;
-const activityEditModal = document.getElementById('activity-edit-modal');
-const activityEditTitle = document.getElementById('activity-edit-title');
-const closeActivityEditButton = document.getElementById('close-activity-edit-modal');
-const cancelActivityEditButton = document.getElementById('cancel-activity-edit-modal');
-const saveActivityEditButton = document.getElementById('save-activity-edit-modal');
-const activityEditForm = document.getElementById('activity-edit-form');
-const activityEditDescriptionInput = document.getElementById('activity-edit-description');
 
 let cleanupCustomAlertEscape = null;
 let resolveCustomAlert = null;
@@ -48,7 +41,7 @@ let currentUnscheduledActions = null;
 let scheduleModalListenersInitialized = false;
 
 // --- Helper Functions ---
-function setModalTheme(modal, title, button, theme = 'violet') {
+function setModalTheme(title, button, theme = 'violet') {
     const titleClasses = {
         violet: 'text-violet-400',
         slate: 'text-slate-300',
@@ -67,40 +60,17 @@ function setModalTheme(modal, title, button, theme = 'violet') {
         amber: 'bg-amber-500/30 border border-amber-400/60 text-amber-200 hover:bg-amber-500/40',
         rose: 'bg-rose-500/30 border border-rose-400/60 text-rose-200 hover:bg-rose-500/40'
     };
-    // Update title color
-    if (title) {
-        title.className = `text-xl font-normal ${titleClasses[theme] || titleClasses.violet}`;
-    }
-    // Update button tint
-    if (button) {
-        button.className = `${buttonClasses[theme] || buttonClasses.violet} px-5 py-2 rounded-lg font-normal transition-colors disabled:cursor-not-allowed disabled:opacity-50`;
-    }
+    title.className = `text-xl font-normal ${titleClasses[theme] || titleClasses.violet}`;
+    button.className = `${buttonClasses[theme] || buttonClasses.violet} px-5 py-2 rounded-lg font-normal transition-colors disabled:cursor-not-allowed disabled:opacity-50`;
 }
 
-function renderCustomAlertMessage(message) {
-    if (!customAlertMessage) {
-        return;
-    }
-
-    if (typeof Node !== 'undefined' && message instanceof Node) {
-        customAlertMessage.replaceChildren(message);
-        return;
-    }
-
-    customAlertMessage.textContent = message;
-}
-
-function renderCustomConfirmMessage(message) {
-    if (!customConfirmMessage) {
-        return;
-    }
-
-    if (typeof Node !== 'undefined' && message instanceof Node) {
-        customConfirmMessage.replaceChildren(message);
-        return;
-    }
-
-    customConfirmMessage.textContent = message;
+function showMessage(modal, titleNode, messageNode, button, title, message, theme, layout) {
+    modal.classList.toggle(`${modal.id}--wide`, layout === 'wide');
+    titleNode.textContent = title;
+    if (message instanceof Node) messageNode.replaceChildren(message);
+    else messageNode.textContent = message;
+    setModalTheme(titleNode, button, theme);
+    modal.classList.remove('hidden');
 }
 
 // --- Custom Alert Modal ---
@@ -121,12 +91,17 @@ export function showCustomAlert(
 ) {
     if (customAlertTitle && customAlertMessage && customAlertModal && okCustomAlertButton) {
         hideCustomAlert();
-        customAlertModal.classList.toggle('custom-alert-modal--wide', layout === 'wide');
-        customAlertTitle.textContent = title;
-        renderCustomAlertMessage(message);
         okCustomAlertButton.textContent = actionLabel;
-        setModalTheme(customAlertModal, customAlertTitle, okCustomAlertButton, theme);
-        customAlertModal.classList.remove('hidden');
+        showMessage(
+            customAlertModal,
+            customAlertTitle,
+            customAlertMessage,
+            okCustomAlertButton,
+            title,
+            message,
+            theme,
+            layout
+        );
         const handleEscape = (event) => {
             if (event.key === 'Escape') {
                 hideCustomAlert();
@@ -174,62 +149,40 @@ export function showCustomConfirm(
         cancelBtnElement instanceof HTMLElement &&
         closeBtnElement instanceof HTMLElement
     ) {
-        customConfirmModal.classList.toggle('custom-confirm-modal--wide', layout === 'wide');
-        customConfirmTitle.textContent = title;
-        renderCustomConfirmMessage(message);
-
         return new Promise((resolve) => {
-            const newOkBtn = okBtnElement.cloneNode(true);
-            const newCancelBtn = cancelBtnElement.cloneNode(true);
-            const newCloseBtn = closeBtnElement.cloneNode(true);
-
-            if (okBtnElement.parentNode)
-                okBtnElement.parentNode.replaceChild(newOkBtn, okBtnElement);
-            if (cancelBtnElement.parentNode)
-                cancelBtnElement.parentNode.replaceChild(newCancelBtn, cancelBtnElement);
-            if (closeBtnElement.parentNode)
-                closeBtnElement.parentNode.replaceChild(newCloseBtn, closeBtnElement);
-
-            if (newOkBtn instanceof HTMLElement) {
-                newOkBtn.textContent = buttonLabels.ok;
-                if (newOkBtn instanceof HTMLButtonElement) {
-                    newOkBtn.disabled = false;
+            const [ok, cancel, close] = [okBtnElement, cancelBtnElement, closeBtnElement].map(
+                (button) => {
+                    const fresh = button.cloneNode(true);
+                    button.replaceWith(fresh);
+                    return fresh;
                 }
-                newOkBtn.onclick = () => {
-                    hideCustomConfirm();
-                    resolve(true);
-                };
-            }
-            if (newCancelBtn instanceof HTMLElement) {
-                newCancelBtn.textContent = buttonLabels.cancel;
-                newCancelBtn.onclick = () => {
-                    hideCustomConfirm();
-                    resolve(false);
-                };
-            }
-            if (newCloseBtn instanceof HTMLElement) {
-                newCloseBtn.onclick = () => {
-                    hideCustomConfirm();
-                    resolve(false);
-                };
-            }
-
-            setModalTheme(customConfirmModal, customConfirmTitle, newOkBtn, theme);
-            customConfirmModal.classList.remove('hidden');
-
+            );
+            ok.textContent = buttonLabels.ok;
+            if (ok instanceof HTMLButtonElement) ok.disabled = false;
+            cancel.textContent = buttonLabels.cancel;
+            showMessage(
+                customConfirmModal,
+                customConfirmTitle,
+                customConfirmMessage,
+                ok,
+                title,
+                message,
+                theme,
+                layout
+            );
             let settled = false;
             const selectionInputs = [
                 ...customConfirmMessage.querySelectorAll('[data-confirm-selection]')
             ];
             const updateSelectionAction = () => {
-                if (!(newOkBtn instanceof HTMLButtonElement) || selectionInputs.length === 0) {
+                if (!(ok instanceof HTMLButtonElement) || selectionInputs.length === 0) {
                     return;
                 }
                 const selectedCount = selectionInputs.filter(
                     (selection) => selection instanceof HTMLInputElement && selection.checked
                 ).length;
-                newOkBtn.textContent = `${buttonLabels.ok} (${selectedCount})`;
-                newOkBtn.disabled = selectedCount === 0;
+                ok.textContent = `${buttonLabels.ok} (${selectedCount})`;
+                ok.disabled = selectedCount === 0;
             };
             const settle = (value) => {
                 if (settled) {
@@ -250,15 +203,8 @@ export function showCustomConfirm(
             customConfirmMessage.addEventListener('change', updateSelectionAction);
             updateSelectionAction();
 
-            if (newOkBtn instanceof HTMLElement) {
-                newOkBtn.onclick = () => settle(true);
-            }
-            if (newCancelBtn instanceof HTMLElement) {
-                newCancelBtn.onclick = () => settle(false);
-            }
-            if (newCloseBtn instanceof HTMLElement) {
-                newCloseBtn.onclick = () => settle(false);
-            }
+            ok.onclick = () => settle(true);
+            cancel.onclick = close.onclick = () => settle(false);
         });
     } else {
         logger.error('Custom confirm modal elements not found or not HTMLElements.');
@@ -329,12 +275,12 @@ function handleScheduleModalSubmit(event) {
 
     if (taskId && startTime && duration !== null) {
         const modalWarningEl = document.getElementById('modal-overlap-warning');
-        const reschedulePreApproved = !!(modalWarningEl && modalWarningEl.textContent.trim());
+        const matchesReviewedOverlap = getReviewedOverlap(modalWarningEl);
         currentUnscheduledActions.confirmSchedule(
             taskId,
             startTime,
             duration,
-            reschedulePreApproved
+            matchesReviewedOverlap
         );
     }
     hideScheduleModal();
@@ -442,45 +388,48 @@ export function showGapTaskPicker(
         gapTaskPickerList.innerHTML =
             '<p class="text-slate-400 sm:text-slate-500 text-sm italic px-2">No unscheduled tasks available.</p>';
     } else {
-        gapTaskPickerList.innerHTML = unscheduledTasks
-            .map((task) => {
-                const estText = task.estDuration
-                    ? calculateHoursAndMinutes(task.estDuration)
-                    : 'No estimate';
-                const fits = task.estDuration && task.estDuration <= durationMinutes;
-                const fitIndicator = task.estDuration
-                    ? fits
-                        ? '<span class="text-emerald-400 text-xs whitespace-nowrap">Fits</span>'
-                        : '<span class="text-amber-300 text-xs whitespace-nowrap">Too long</span>'
-                    : '';
-                const priorityColors = {
-                    high: 'text-rose-400',
-                    medium: 'text-amber-400',
-                    low: 'text-emerald-400'
-                };
-                const priorityColor = priorityColors[task.priority] || 'text-slate-400';
-                return `<div class="gap-task-option flex items-center justify-between p-3 rounded-lg border border-slate-600 hover:border-teal-400 hover:bg-slate-700/50 cursor-pointer transition-all" data-task-id="${task.id}">
-                    <div class="min-w-0 flex-1 mr-2">
-                        <div class="text-slate-200 font-medium text-sm truncate">${task.description}</div>
-                        <div class="text-slate-400 text-xs">Est: ${estText} <span class="${priorityColor}">\u2022 ${(task.priority || 'medium').charAt(0).toUpperCase() + (task.priority || 'medium').slice(1)}</span></div>
-                    </div>
-                    <div class="shrink-0">${fitIndicator}</div>
-                </div>`;
-            })
-            .join('');
-    }
-
-    // Set up click handlers on task options
-    const taskOptions = gapTaskPickerList.querySelectorAll('.gap-task-option');
-    taskOptions.forEach((option) => {
-        option.addEventListener('click', () => {
-            const taskId = option.dataset.taskId;
-            if (taskId && onTaskSelected) {
-                hideGapTaskPicker();
-                onTaskSelected(taskId, startTime);
+        const options = unscheduledTasks.map((task) => {
+            const option = document.createElement('div');
+            option.className =
+                'gap-task-option flex items-center justify-between p-3 rounded-lg border border-slate-600 hover:border-teal-400 hover:bg-slate-700/50 cursor-pointer transition-all';
+            option.dataset.taskId = task.id;
+            option.innerHTML = `<div class="min-w-0 flex-1 mr-2">
+                <div class="text-slate-200 font-medium text-sm truncate"></div>
+                <div class="text-slate-400 text-xs"></div>
+            </div><div class="shrink-0"></div>`;
+            option.querySelector('.truncate').textContent = task.description;
+            const estimate = option.querySelector('.text-xs');
+            const duration = task.estDuration
+                ? calculateHoursAndMinutes(task.estDuration)
+                : 'No estimate';
+            estimate.append(`Est: ${duration} `);
+            const priority = task.priority || 'medium';
+            const label = document.createElement('span');
+            const colors = {
+                high: 'text-rose-400',
+                medium: 'text-amber-400',
+                low: 'text-emerald-400'
+            };
+            label.className = Object.hasOwn(colors, priority) ? colors[priority] : 'text-slate-400';
+            label.textContent = `\u2022 ${priority.charAt(0).toUpperCase()}${priority.slice(1)}`;
+            estimate.append(label);
+            if (task.estDuration) {
+                const fits = task.estDuration <= durationMinutes;
+                const badge = document.createElement('span');
+                badge.className = `${fits ? 'text-emerald-400' : 'text-amber-300'} text-xs whitespace-nowrap`;
+                badge.textContent = fits ? 'Fits' : 'Too long';
+                option.querySelector('.shrink-0').append(badge);
             }
+            option.onclick = () => {
+                if (option.dataset.taskId && onTaskSelected) {
+                    hideGapTaskPicker();
+                    onTaskSelected(option.dataset.taskId, startTime);
+                }
+            };
+            return option;
         });
-    });
+        gapTaskPickerList.replaceChildren(...options);
+    }
 
     gapTaskPickerModal.classList.remove('hidden');
 }
@@ -489,72 +438,6 @@ export function showGapTaskPicker(
 if (closeGapTaskPickerButton) closeGapTaskPickerButton.addEventListener('click', hideGapTaskPicker);
 if (cancelGapTaskPickerButton)
     cancelGapTaskPickerButton.addEventListener('click', hideGapTaskPicker);
-
-// --- Activity Edit Modal ---
-export function hideActivityEditModal() {
-    if (activityEditModal) activityEditModal.classList.add('hidden');
-}
-
-export function showActivityEditModal(currentDescription = '') {
-    if (
-        !(activityEditForm instanceof HTMLFormElement) ||
-        !(activityEditDescriptionInput instanceof HTMLInputElement) ||
-        !activityEditModal ||
-        !(saveActivityEditButton instanceof HTMLElement)
-    ) {
-        return Promise.resolve(window.prompt('Edit activity description:', currentDescription));
-    }
-
-    if (activityEditTitle) {
-        activityEditTitle.textContent = 'Edit Activity';
-    }
-    activityEditDescriptionInput.value = currentDescription;
-    setModalTheme(activityEditModal, activityEditTitle, saveActivityEditButton, 'sky');
-    activityEditModal.classList.remove('hidden');
-    activityEditDescriptionInput.focus();
-    activityEditDescriptionInput.select();
-
-    return new Promise((resolve) => {
-        const cleanup = () => {
-            activityEditForm.removeEventListener('submit', handleSubmit);
-            if (closeActivityEditButton) {
-                closeActivityEditButton.removeEventListener('click', handleCancel);
-            }
-            if (cancelActivityEditButton) {
-                cancelActivityEditButton.removeEventListener('click', handleCancel);
-            }
-        };
-
-        const handleCancel = () => {
-            cleanup();
-            hideActivityEditModal();
-            resolve(null);
-        };
-
-        const handleSubmit = (event) => {
-            event.preventDefault();
-
-            const nextDescription = activityEditDescriptionInput.value.trim();
-            if (!nextDescription) {
-                showAlert('Activity description cannot be empty.', 'sky');
-                activityEditDescriptionInput.focus();
-                return;
-            }
-
-            cleanup();
-            hideActivityEditModal();
-            resolve(nextDescription);
-        };
-
-        activityEditForm.addEventListener('submit', handleSubmit);
-        if (closeActivityEditButton) {
-            closeActivityEditButton.addEventListener('click', handleCancel);
-        }
-        if (cancelActivityEditButton) {
-            cancelActivityEditButton.addEventListener('click', handleCancel);
-        }
-    });
-}
 
 // --- Convenience Wrappers ---
 export function showAlert(message, theme = 'violet') {

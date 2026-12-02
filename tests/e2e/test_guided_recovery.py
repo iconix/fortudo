@@ -1,5 +1,7 @@
 """Repair uses real independent IndexedDB copies and the real contract checks."""
 
+import json
+
 import pytest
 from playwright.sync_api import expect, sync_playwright
 
@@ -182,6 +184,20 @@ def test_incident_deletions_preserved_with_legacy_or_unreadable_cloud(
                 with page.expect_download() as download:
                     dialog.get_by_role("button", name="Download saved copy", exact=True).click()
                 assert download.value.suggested_filename.endswith(".json")
+                export = json.loads(download.value.path().read_text(encoding="utf-8"))
+                assert export["format"] == "fortudo-guided-recovery-v1"
+                bundle = export["bundles"][0]
+                assert page.evaluate("""async bundle => {
+                    const {verifyLocalRecoveryBundle} = await import('/js/local-recovery.js');
+                    await verifyLocalRecoveryBundle(bundle);
+                    return true;
+                }""", bundle)
+                assert any(doc["_id"] == "task-local" and
+                           doc["description"] == "Preserve my unsynced work"
+                           for doc in bundle["documents"])
+                assert {doc["_rev"] for doc in bundle["documents"] if doc.get("_deleted")} >= {
+                    f"2-branch{i}" for i in range(12)
+                }
                 expect(error).to_contain_text("Stopped while checking that cloud records can be read.")
                 expect(error).to_contain_text("task whose description")
                 assert page.evaluate("localStorage.getItem('fortudo-recovery-route:fortudo-incident-room')") is None

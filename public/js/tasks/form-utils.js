@@ -9,6 +9,7 @@ import {
     convertTo12HourTime
 } from '../utils.js';
 import { showAlert } from '../modal-manager.js';
+import { scheduleSnapshot } from './schedule-snapshot.js';
 import { checkOverlap } from '../reschedule-engine.js';
 import { getSelectableCategoryOptions } from '../taxonomy/taxonomy-selectors.js';
 import {
@@ -19,13 +20,19 @@ import {
 
 // --- Inline Edit Functions for Unscheduled Tasks ---
 
+function findTaskCard(taskId) {
+    return Array.from(document.querySelectorAll('.task-card[data-task-id]')).find(
+        (card) => card.dataset.taskId === String(taskId)
+    );
+}
+
 /**
  * Populates the inline edit form for an unscheduled task with existing task data
  * @param {string} taskId - The task ID
  * @param {Object} taskData - The task data to populate
  */
 export function populateUnscheduledTaskInlineEditForm(taskId, taskData) {
-    const taskCardElement = document.querySelector(`.task-card[data-task-id="${taskId}"]`);
+    const taskCardElement = findTaskCard(taskId);
     if (!taskCardElement) {
         logger.error(
             'populateUnscheduledTaskInlineEditForm: Task card element not found for ID',
@@ -80,7 +87,7 @@ export function populateUnscheduledTaskInlineEditForm(taskId, taskData) {
  * @returns {Object|null} The form data or null if validation fails
  */
 export function getUnscheduledTaskInlineFormData(taskId) {
-    const taskCardElement = document.querySelector(`.task-card[data-task-id="${taskId}"]`);
+    const taskCardElement = findTaskCard(taskId);
     if (!taskCardElement) {
         logger.error(
             'getUnscheduledTaskInlineFormData: Task card element not found for ID',
@@ -148,7 +155,7 @@ export function getUnscheduledTaskInlineFormData(taskId) {
  * @param {Object} [taskData] - The task data to populate (only when initially showing)
  */
 export function toggleUnscheduledTaskInlineEdit(taskId, showEditForm, taskData) {
-    const taskCardElement = document.querySelector(`.task-card[data-task-id="${taskId}"]`);
+    const taskCardElement = findTaskCard(taskId);
     if (!taskCardElement) {
         logger.error('toggleUnscheduledTaskInlineEdit: Task card element not found for ID', taskId);
         return;
@@ -402,6 +409,33 @@ export function formatOverlapWarning(overlaps) {
     return `\u26A0 overlaps "${first.description}" and ${otherCount} other ${otherWord}`;
 }
 
+const reviewedWarnings = new WeakMap();
+
+export function getReviewedOverlap(warning) {
+    return warning?.textContent.trim() ? reviewedWarnings.get(warning) : undefined;
+}
+
+export function renderOverlapWarning(warning, startTime, hours, minutes, tasks, excludeTaskId) {
+    const preview = computeOverlapPreview(startTime, hours, minutes, tasks, excludeTaskId);
+    const message = formatOverlapWarning(preview?.overlaps);
+    if (message) {
+        const snapshot = scheduleSnapshot(tasks);
+        const start = timeToDateTime(startTime);
+        const duration = (Number(hours) || 0) * 60 + (Number(minutes) || 0);
+        reviewedWarnings.set(
+            warning,
+            (proposed, review) =>
+                proposed?.startDateTime === start &&
+                proposed.duration === duration &&
+                review?.schedule === snapshot
+        );
+    } else {
+        reviewedWarnings.delete(warning);
+    }
+    if (warning.textContent !== message) warning.textContent = message;
+    return message;
+}
+
 /**
  * Sets up live overlap warning on form inputs.
  * @param {HTMLInputElement} startTimeInput
@@ -446,16 +480,16 @@ export function setupOverlapWarning(
             return;
         }
 
-        const result = computeOverlapPreview(
-            startTimeInput.value,
-            hoursInput.value,
-            minutesInput.value,
-            getScheduledTasks(),
-            excludeTaskId
-        );
-
-        if (result && result.overlaps.length > 0) {
-            warningElement.textContent = formatOverlapWarning(result.overlaps);
+        if (
+            renderOverlapWarning(
+                warningElement,
+                startTimeInput.value,
+                hoursInput.value,
+                minutesInput.value,
+                getScheduledTasks(),
+                excludeTaskId
+            )
+        ) {
             buttonElement.innerHTML = overlapButtonHTML;
             buttonElement.className = overlapButtonClasses;
         } else {
