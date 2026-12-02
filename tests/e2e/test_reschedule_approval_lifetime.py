@@ -171,3 +171,43 @@ def test_confirmation_preserves_reviewed_instant(app_server, case, expected_star
         finally:
             context.close()
             browser.close()
+
+
+@pytest.mark.parametrize("decision", ["cancel", "ok"])
+def test_locked_replacement_requires_fresh_approval(app_server, schedule, decision):
+    submit = draft_inline(schedule)
+    original_revision = schedule.evaluate("""async () => {
+        const {getDb, loadTasks} = await import('/js/storage.js');
+        const {updateTaskStateFromStorage} = await import('/js/tasks/manager.js');
+        const db = getDb();
+        const original = await db.get('task-b');
+        const {_rev, ...fields} = original;
+        await db.remove(original);
+        await db.put({...fields, id: 'task-c', _id: 'task-c', description: 'Lock', locked: true});
+        const added = await db.put({...fields, id: 'task-d', _id: 'task-d', description: 'Pickup',
+            startDateTime: '2026-07-07T10:30:00.000Z', endDateTime: '2026-07-07T10:45:00.000Z'});
+        updateTaskStateFromStorage(await loadTasks());
+        return added.rev;
+    }""")
+    submit.click()
+    dialog = schedule.locator("#custom-confirm-modal")
+    schedule.wait_for_function("""() => !document.querySelector('#custom-confirm-modal.hidden')
+        || !document.querySelector('#edit-task-task-a')""")
+    original = [["task-a", "10:00"], ["task-c", "10:15"], ["task-d", "10:30"]]
+    assert_schedule(schedule, original)
+    expect(dialog).to_be_visible()
+    expect(dialog).to_contain_text("10:30")
+    expect(dialog).to_contain_text("Pickup")
+    expect(dialog).to_contain_text("10:45")
+    schedule.locator(f"#{decision}-custom-confirm-modal").click()
+    if decision == "cancel":
+        expect(schedule.locator("#custom-alert-modal")).to_be_visible()
+        assert_schedule(schedule, original)
+        revision = schedule.evaluate("""async () => {
+            const {getDb} = await import('/js/storage.js');
+            return (await getDb().get('task-d'))._rev;
+        }""")
+        assert revision == original_revision
+    else:
+        expect(schedule.locator("#edit-task-task-a")).to_be_hidden()
+        assert_schedule(schedule, [["task-a", "10:30"], ["task-c", "10:15"], ["task-d", "10:45"]])

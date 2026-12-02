@@ -897,8 +897,6 @@ export async function updateTask(index, taskData) {
         ...getCategoryReferenceFields(categoryReference)
     };
 
-    let autoRescheduledMessage;
-
     if (updatedProposedDetails.type === 'scheduled') {
         updatedProposedDetails.duration = taskData.duration;
         const today = extractDateFromDateTime(new Date());
@@ -920,28 +918,29 @@ export async function updateTask(index, taskData) {
             allOtherScheduledTasks
         );
 
-        const shifted =
-            taskAfterLockedCheck.startDateTime &&
-            updatedProposedDetails.startDateTime &&
-            taskAfterLockedCheck.startDateTime !== updatedProposedDetails.startDateTime;
+        const requestedStart = updatedProposedDetails.startDateTime;
         updatedProposedDetails = taskAfterLockedCheck;
-        const conflict = lockedConflict(updatedProposedDetails, allOtherScheduledTasks);
-        if (conflict) return conflict;
-        if (overlapsUnlocked(updatedProposedDetails, allOtherScheduledTasks)) {
-            if (!shifted) {
-                return createOverlapConfirmation(
-                    'UPDATE',
-                    { taskIndex: index, updatedTaskObject: updatedProposedDetails },
-                    'Updating this task may overlap. Reschedule others?'
-                );
-            }
-            const result = await saveTaskEdit(index, updatedProposedDetails);
-            if (result.success)
-                result.autoRescheduledMessage =
-                    'Task updated. Adjusted for locked tasks and automatically rescheduled others.';
-            return result;
+        const { plan, error } = validateAndGetReschedulePlan(
+            updatedProposedDetails,
+            allOtherScheduledTasks
+        );
+        if (error) return { success: false, reason: error };
+        const adjustedStart = updatedProposedDetails.startDateTime;
+        if (adjustedStart !== requestedStart || plan.shiftedTaskPlan.length) {
+            const startLabel = shiftedStartLabel(requestedStart, adjustedStart);
+            const changes = plan.shiftedTaskPlan.map(
+                ({ task, originalStart, newStart }) =>
+                    `"${task.description}" to ${shiftedStartLabel(originalStart, newStart)}`
+            );
+            const reason = changes.length
+                ? `Save this task at ${startLabel} and move ${changes.join(', ')}?`
+                : `A locked task overlaps the requested time. Save this task at ${startLabel} instead?`;
+            return createOverlapConfirmation(
+                'UPDATE',
+                { taskIndex: index, updatedTaskObject: updatedProposedDetails },
+                reason
+            );
         }
-        if (shifted) autoRescheduledMessage = 'Task updated. It was adjusted for locked tasks.';
     } else {
         updatedProposedDetails.priority = taskData.priority || 'medium';
         updatedProposedDetails.estDuration = taskData.estDuration;
@@ -963,9 +962,7 @@ export async function updateTask(index, taskData) {
     );
     if (!validation.isValid) return { success: false, reason: validation.reason };
 
-    const result = await saveTaskEdit(index, updatedProposedDetails);
-    if (result.success) result.autoRescheduledMessage = autoRescheduledMessage;
-    return result;
+    return saveTaskEdit(index, updatedProposedDetails);
 }
 
 export function doScheduledTaskNow(taskId, startTime) {
