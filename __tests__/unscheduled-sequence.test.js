@@ -481,3 +481,70 @@ test('hydrate replaces sequence state from sync without writing', () => {
     expect(ids(harness)).toEqual(['c', 'b', 'a']);
     expect(harness.persistSequence).not.toHaveBeenCalled();
 });
+
+test('moving a card changes only its position for every order, source, and destination', async () => {
+    for (const order of ['abc', 'acb', 'bac', 'bca', 'cab', 'cba']) {
+        for (const source of order) {
+            for (const before of [...order, null]) {
+                const tasks = [...order].map((id) => task(id));
+                const original = JSON.stringify(tasks);
+                const harness = createHarness(
+                    tasks,
+                    sequenceDocument(['missing', ...order, order[0]])
+                );
+                const result = harness.sequence.move(source, { kind: 'before', taskId: before });
+                expect(result.success).toBe(true);
+                await result.settled;
+                const expected = [...order];
+                if (source !== before) {
+                    expected.splice(expected.indexOf(source), 1);
+                    expected.splice(
+                        before === null ? expected.length : expected.indexOf(before),
+                        0,
+                        source
+                    );
+                }
+                expect(ids(harness)).toEqual(expected);
+                expect(JSON.stringify(harness.getTasks())).toBe(original);
+                const reopened = createHarness(tasks, harness.getSequence());
+                expect(ids(reopened)).toEqual(expected);
+            }
+        }
+    }
+});
+
+test.each(['saved', 'reloaded', 'rolled back'])(
+    'a second move waits until the first move is %s',
+    async (outcome) => {
+        const before = sequenceDocument(['a', 'b', 'c']);
+        const harness = createHarness(
+            ['a', 'b', 'c'].map((id) => task(id)),
+            before
+        );
+        const write = deferred();
+        const read = deferred();
+        const startedRead = deferred();
+        harness.persistSequence.mockReturnValueOnce(write.promise);
+        harness.reloadSequence.mockImplementationOnce(() => {
+            startedRead.resolve();
+            return read.promise;
+        });
+        const first = harness.sequence.move('c', { kind: 'top' });
+        const second = () => harness.sequence.move('a', { kind: 'bottom' });
+        expect(second()).toMatchObject({ success: false, code: 'unavailable' });
+        if (outcome === 'saved') {
+            write.resolve();
+        } else {
+            write.reject(new Error('write failed'));
+            await startedRead.promise;
+            expect(second()).toMatchObject({ success: false, code: 'unavailable' });
+            if (outcome === 'reloaded') read.resolve(sequenceDocument(['b', 'a', 'c']));
+            else read.reject(new Error('reload failed'));
+        }
+        expect((await first.settled).success).toBe(outcome === 'saved');
+        const expected = outcome === 'saved' ? ['c', 'b', 'a'] : ['b', 'c', 'a'];
+        expect(await second().settled).toEqual({ success: true });
+        expect(ids(harness)).toEqual(expected);
+        expect(ids(createHarness(harness.getTasks(), harness.getSequence()))).toEqual(expected);
+    }
+);
