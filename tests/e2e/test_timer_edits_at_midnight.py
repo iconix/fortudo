@@ -1,9 +1,11 @@
-from playwright.sync_api import sync_playwright
+import pytest
+from playwright.sync_api import expect, sync_playwright
 
 from tests.e2e.helpers import activities_config, launch_e2e_page, seed_and_enter_room
 
 
-def test_queued_timer_edit_at_midnight(app_server):
+@pytest.mark.parametrize("interrupt", [False, True], ids=["saved", "interrupted"])
+def test_queued_timer_edit_at_midnight(app_server, interrupt):
     with sync_playwright() as p:
         browser, context, page = launch_e2e_page(p, context_options={"timezone_id": "UTC"})
         try:
@@ -26,17 +28,21 @@ def test_queued_timer_edit_at_midnight(app_server):
             )
             page.locator("#activity").evaluate("(el) => el.click()")
             assert page.locator("#timer-description").input_value() == "Original"
-            page.evaluate("""async () => {
+            page.evaluate(
+                """async interrupt => {
                 const db = (await import('/js/storage.js')).getDb();
                 const put = db.put.bind(db);
                 db.put = async (doc, ...args) => {
                     if (doc._id === 'config-running-activity' && doc.description === 'Corrected') {
                         db.put = put;
                         await new Promise(resolve => { window.releaseWrite = resolve; });
+                        if (interrupt) throw new Error("Interrupted config write");
                     }
                     return put(doc, ...args);
                 };
-            }""")
+            }""",
+                interrupt,
+            )
             desc = page.locator("#timer-description")
             desc.fill("Corrected")
             desc.press("Tab")
@@ -47,6 +53,21 @@ def test_queued_timer_edit_at_midnight(app_server):
             page.clock.fast_forward(11_000)
             page.clock.resume()
             page.evaluate("window.releaseWrite()")
+            if interrupt:
+                expect(
+                    page.get_by_text("Could not save your timer edits. Please enter them again.")
+                ).to_be_visible()
+                assert desc.input_value() == "Original"
+                assert start.input_value() == "23:00"
+                stored = page.evaluate("""async () => {
+                    const db = (await import('/js/storage.js')).getDb();
+                    const { rows } = await db.allDocs({ include_docs: true });
+                    const timer = await db.get('config-running-activity');
+                    return [timer.description, timer.startDateTime,
+                            rows.filter(row => row.doc.docType === 'activity').length];
+                }""")
+                assert stored == ["Original", "2026-12-01T23:00:00.000Z", 0]
+                return
             page.wait_for_function("""async () => {
                 const { getRunningActivity } = await import('/js/activities/manager.js');
                 return !getRunningActivity();

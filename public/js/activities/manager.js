@@ -882,7 +882,7 @@ export async function updateRunningActivity(updates = {}) {
 
 async function applyRunningActivityEdit(updates, edit, previous) {
     if (previous) {
-        await previous.saved.catch(() => {});
+        await previous.saved;
         if (runningActivity !== previous.next || timerSession !== edit.session) {
             return { success: false, reason: 'The running timer changed before the edit.' };
         }

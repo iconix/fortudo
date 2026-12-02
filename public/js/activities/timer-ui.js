@@ -101,22 +101,22 @@ function stopElapsedCounter() {
 }
 
 function trackTimerMutation(operation) {
-    const trackedOperation = operation.catch(() => {});
+    const trackedOperation = operation.then(
+        () => true,
+        () => {
+            if (timerUiState.pendingMutation === trackedOperation) {
+                syncTimerFormState();
+                showAlert('Could not save your timer edits. Please enter them again.', 'sky');
+            }
+            return false;
+        }
+    );
     timerUiState.pendingMutation = trackedOperation;
     trackedOperation.finally(() => {
         if (timerUiState.pendingMutation === trackedOperation) {
             timerUiState.pendingMutation = null;
         }
     });
-    return operation;
-}
-
-async function waitForPendingTimerMutation() {
-    if (!timerUiState.pendingMutation) {
-        return;
-    }
-
-    await timerUiState.pendingMutation;
 }
 
 function formatElapsed(elapsedMs) {
@@ -465,7 +465,7 @@ export function initializeTimerUI(deps) {
             () => {
                 void (async () => {
                     try {
-                        await waitForPendingTimerMutation();
+                        if ((await timerUiState.pendingMutation) === false) return;
 
                         const runningActivity = getRunningActivity();
                         const formDescriptionInput = document.querySelector(
@@ -532,7 +532,7 @@ export function initializeTimerUI(deps) {
             'click',
             () => {
                 void (async () => {
-                    await waitForPendingTimerMutation();
+                    if ((await timerUiState.pendingMutation) === false) return;
 
                     const result = await handleStopTimer();
                     if (!result?.success) {
