@@ -2,7 +2,8 @@ import {
     calculateHoursAndMinutes,
     convertTo12HourTime,
     extractDateFromDateTime,
-    extractTimeFromDateTime
+    escapeHtml,
+    formatLocalClockTime
 } from '../utils.js';
 import { ACTIVITY_OVERLAP_REPAIR_ENABLED } from '../feature-flags.js';
 import { getActivityState, getRunningActivity } from './manager.js';
@@ -23,19 +24,6 @@ let activityLogVisibleLimit = DEFAULT_ACTIVITY_LOG_LIMIT;
 let storedTrendDateRange = null;
 let storedSelectedInsightsDate = null;
 let selectedTimelineBlockId = null;
-
-function escapeHtml(value) {
-    return String(value ?? '')
-        .replaceAll('&', '&amp;')
-        .replaceAll('<', '&lt;')
-        .replaceAll('>', '&gt;')
-        .replaceAll('"', '&quot;')
-        .replaceAll("'", '&#39;');
-}
-
-function formatTime(dateTime) {
-    return convertTo12HourTime(extractTimeFromDateTime(new Date(dateTime)));
-}
 
 function formatMinutesAsTime(minutes) {
     const hours = Math.floor(minutes / 60);
@@ -143,7 +131,7 @@ function getViewportBlockStyle(block, viewport) {
 
 function renderTimelineBlock(block, type, viewport) {
     const label = getItemLabel(block);
-    const timeRange = `${formatTime(block.startDateTime)} - ${formatTime(block.endDateTime)}`;
+    const timeRange = `${formatLocalClockTime(block.startDateTime)} - ${formatLocalClockTime(block.endDateTime)}`;
     const duration = formatActivityDuration(block);
     const title = `${label}, ${timeRange}, ${duration}`;
     const { style, widthPercent } = getViewportBlockStyle(block, viewport);
@@ -202,7 +190,7 @@ function renderSelectedTimelineBlockDetail(blocks) {
     }
 
     const label = getItemLabel(selectedBlock);
-    const timeRange = `${formatTime(selectedBlock.startDateTime)} - ${formatTime(selectedBlock.endDateTime)}`;
+    const timeRange = `${formatLocalClockTime(selectedBlock.startDateTime)} - ${formatLocalClockTime(selectedBlock.endDateTime)}`;
 
     return `<div data-selected-timeline-block
         class="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-sky-900/70 bg-sky-950/20 px-3 py-2 text-sm text-sky-100">

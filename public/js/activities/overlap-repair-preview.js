@@ -1,18 +1,10 @@
-import {
-    calculateHoursAndMinutes,
-    convertTo12HourTime,
-    extractTimeFromDateTime
-} from '../utils.js';
+import { calculateHoursAndMinutes, formatLocalClockTime } from '../utils.js';
 
 function createElement(tagName, className = '', text = '') {
     const element = document.createElement(tagName);
     element.className = className;
     element.textContent = text;
     return element;
-}
-
-function formatTime(dateTime) {
-    return convertTo12HourTime(extractTimeFromDateTime(new Date(dateTime)));
 }
 
 function formatChangeDuration(change, key) {
@@ -54,9 +46,9 @@ function appendRepairRow(list, change) {
         heading.append(largeAdjustment);
     }
 
-    const start = formatTime(change.startDateTime);
-    const previousEnd = formatTime(change.previousEndDateTime);
-    const nextEnd = formatTime(change.nextEndDateTime);
+    const start = formatLocalClockTime(change.startDateTime);
+    const previousEnd = formatLocalClockTime(change.previousEndDateTime);
+    const nextEnd = formatLocalClockTime(change.nextEndDateTime);
     const durationDetail = createElement('div', 'mt-1 text-xs text-slate-400');
     durationDetail.append(
         document.createTextNode(
@@ -151,7 +143,7 @@ function appendCurrentTimerReference(content, currentTimerReference) {
         createElement(
             'p',
             'mt-1 text-sm text-slate-300',
-            `${currentTimerReference.description} · started ${formatTime(currentTimerReference.startDateTime)}`
+            `${currentTimerReference.description} · started ${formatLocalClockTime(currentTimerReference.startDateTime)}`
         )
     );
     content.append(reference);

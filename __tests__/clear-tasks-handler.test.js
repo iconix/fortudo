@@ -149,7 +149,8 @@ describe('Clear Tasks Handler', () => {
                 startTime: '09:00',
                 duration: 60
             });
-            updateTaskState([task]);
+            const backlog = { id: 'backlog', type: 'unscheduled', description: 'Keep me' };
+            updateTaskState([task, backlog]);
 
             initializeClearTasksHandlers();
             const clearScheduleButton = document.getElementById('clear-schedule-button');
@@ -161,7 +162,7 @@ describe('Clear Tasks Handler', () => {
                 undefined,
                 'rose'
             );
-            expect(getTaskState()).toHaveLength(0);
+            expect(getTaskState().map((entry) => entry.id)).toEqual(['backlog']);
             expect(showToast).toHaveBeenCalledWith('1 scheduled tasks deleted.', {
                 theme: 'rose'
             });

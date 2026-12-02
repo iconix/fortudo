@@ -43,6 +43,11 @@ def test_mobile_activity_edit_actions_fill_row_below_end_time_preview(app_server
                 start_hour=9, start_minute=54, duration_minutes=5,
             )
             seed_and_enter_room(page, "mobile-activity-edit", [activities_config(), activity])
+            def stored_activity():
+                return next(doc for doc in read_docs(page, "mobile-activity-edit")
+                            if doc["_id"] == activity["_id"])
+
+            original_revision = stored_activity()["_rev"]
             edit = page.locator(".btn-edit-activity")
             edit.click()
             form = page.locator("form.activity-inline-edit-form")
@@ -107,11 +112,27 @@ def test_mobile_activity_edit_actions_fill_row_below_end_time_preview(app_server
             edit.click()
             expect(minutes).to_have_value("05")
             expect(description).to_have_value("Log on")
-            description.fill("Morning logon")
+            assert stored_activity()["_rev"] == original_revision
+
+            description.fill("")
+            save.click()
+            expect(description).to_be_focused()
+            assert description.evaluate("field => field.validity.valueMissing")
+
+            description.fill("   ")
+            save.click()
+            alert = page.locator("#custom-alert-modal")
+            expect(alert).to_contain_text("Activity description cannot be empty.")
+            alert.locator("#ok-custom-alert-modal").click()
+            expect(form).to_be_visible()
+            assert stored_activity()["_rev"] == original_revision
+
+            description.fill("  Morning logon  ")
             save.click()
             expect(form).to_be_hidden()
             expect(edit).to_be_focused()
             expect(page.locator("#activity-list")).to_contain_text("Morning logon")
+            assert stored_activity()["description"] == "Morning logon"
         finally:
             context.close()
             browser.close()

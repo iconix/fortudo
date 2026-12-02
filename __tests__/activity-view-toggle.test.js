@@ -6,9 +6,13 @@ import { setupDOM } from './test-utils.js';
 import {
     initializeActivitiesViewToggle,
     syncActivitiesViewToggle,
-    getActiveActivitiesView,
     resetActivitiesViewToggle
 } from '../public/js/activities/view-toggle.js';
+
+function expectSelectedView(view) {
+    const button = document.getElementById(`view-toggle-${view}`);
+    expect(button.getAttribute('aria-pressed')).toBe('true');
+}
 
 describe('activity view shell', () => {
     afterEach(() => {
@@ -58,7 +62,7 @@ describe('activity view shell', () => {
         syncActivitiesViewToggle(true);
         document.getElementById('view-toggle-insights').click();
 
-        expect(getActiveActivitiesView()).toBe('insights');
+        expectSelectedView('insights');
         expect(renderInsights).toHaveBeenCalledTimes(1);
 
         syncActivitiesViewToggle(false);
@@ -73,7 +77,7 @@ describe('activity view shell', () => {
         expect(insightsView.classList.contains('hidden')).toBe(false);
         expect(insightsView.classList.contains('view-panel--hidden')).toBe(true);
         expect(insightsView.classList.contains('view-panel--visible')).toBe(false);
-        expect(getActiveActivitiesView()).toBe('tasks');
+        expectSelectedView('tasks');
     });
 
     test('switches to insights and calls render hook', () => {
@@ -97,7 +101,7 @@ describe('activity view shell', () => {
         expect(insightsView.classList.contains('hidden')).toBe(false);
         expect(insightsView.classList.contains('view-panel--visible')).toBe(true);
         expect(insightsView.classList.contains('view-panel--hidden')).toBe(false);
-        expect(getActiveActivitiesView()).toBe('insights');
+        expectSelectedView('insights');
     });
 
     test('uses a neutral fill with violet accents for whichever view is active', () => {
@@ -158,7 +162,7 @@ describe('activity view shell', () => {
             false
         );
         expect(clearOptionsButton.classList.contains('hidden')).toBe(false);
-        expect(getActiveActivitiesView()).toBe('tasks');
+        expectSelectedView('tasks');
     });
 
     test('clear dropdown remains class-showable after returning to tasks view', () => {
@@ -198,7 +202,7 @@ describe('activity view shell', () => {
         });
         editableTarget.dispatchEvent(tabEvent);
 
-        expect(getActiveActivitiesView()).toBe('tasks');
+        expectSelectedView('tasks');
         expect(renderInsights).not.toHaveBeenCalled();
         expect(tabEvent.defaultPrevented).toBe(false);
     });
@@ -222,7 +226,7 @@ describe('activity view shell', () => {
         });
         buttonTarget.dispatchEvent(tabEvent);
 
-        expect(getActiveActivitiesView()).toBe('tasks');
+        expectSelectedView('tasks');
         expect(renderInsights).not.toHaveBeenCalled();
         expect(tabEvent.defaultPrevented).toBe(false);
     });
@@ -247,7 +251,7 @@ describe('activity view shell', () => {
         });
         anchorTarget.dispatchEvent(tabEvent);
 
-        expect(getActiveActivitiesView()).toBe('tasks');
+        expectSelectedView('tasks');
         expect(renderInsights).not.toHaveBeenCalled();
         expect(tabEvent.defaultPrevented).toBe(false);
     });
@@ -264,11 +268,11 @@ describe('activity view shell', () => {
 
         document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab' }));
 
-        expect(getActiveActivitiesView()).toBe('insights');
+        expectSelectedView('insights');
         expect(renderInsights).toHaveBeenCalledTimes(1);
 
         document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab' }));
 
-        expect(getActiveActivitiesView()).toBe('tasks');
+        expectSelectedView('tasks');
     });
 });

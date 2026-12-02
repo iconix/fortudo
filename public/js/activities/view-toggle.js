@@ -11,10 +11,6 @@ let renderInsightsCallback = () => {};
 let activitiesEnabledCallback = () => false;
 let abortController = null;
 
-export function getActiveActivitiesView() {
-    return activeView;
-}
-
 export function resetActivitiesViewToggle() {
     activeView = 'tasks';
     renderInsightsCallback = () => {};
