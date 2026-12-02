@@ -2,10 +2,7 @@
 
 ## Status and diagnosis
 
-[PR #128](https://github.com/iconix/fortudo/pull/128) implements the minimum recovery patch
-agreed with the original implementer after the incident surfaced through
-[PR #124](https://github.com/iconix/fortudo/pull/124). It is ready for implementer review;
-merge, production deployment, and repair of the affected devices remain separate steps.
+[PR #128](https://github.com/iconix/fortudo/pull/128) merged the recovery patch in `79855f8` after the incident surfaced during [PR #124](https://github.com/iconix/fortudo/pull/124). This brief records the device evidence, the read-compatibility decision and its verification. A merged patch alone cannot establish whether either affected device recovered.
 
 The desktop room was blocked by ten legacy deletion revisions that lack current writer
 metadata. Repair then applied today's write contract to existing cloud revisions, rejecting

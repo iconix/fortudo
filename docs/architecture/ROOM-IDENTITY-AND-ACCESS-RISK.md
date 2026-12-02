@@ -17,7 +17,7 @@ Fortudo currently uses one user-entered room code as:
 - the persistent remote Cloudant database locator;
 - the value a user enters to select or share a room.
 
-The room code is not a true authentication secret. The deployed static application contains one shared credentialed Cloudant URL. The currently deployed credential has administrative capability across the Cloudant account, so a technically capable holder can enumerate databases instead of guessing room codes.
+A room code selects a database. In the July 21 deployment observation, the shared browser credential had account-wide administrative scope. That observation describes the configuration examined on that date. The source tree shows how deployments supply the URL; current permissions require deployment-specific evidence.
 
 This creates two related but distinct risks:
 
@@ -33,7 +33,7 @@ Increasing room-code entropy alone would address guessing and accidental collisi
 | -------------------- | --------------------------------------------------------------------- |
 | Displayed room name  | Raw room code                                                         |
 | Saved room reference | Raw room code in browser `localStorage`                               |
-| Local database       | `fortudo-<room-code>`                                                 |
+| Logical local database | `fortudo-<room-code>`                                                 |
 | Remote database      | `fortudo-<room-code>`                                                 |
 | Join mechanism       | Enter any nonempty room code                                          |
 | Authentication       | Shared credentialed Cloudant URL in static `config.js`                |
@@ -43,7 +43,7 @@ Increasing room-code entropy alone would address guessing and accidental collisi
 | Revocation           | None at the room or invitation level                                  |
 | Rename               | No independent label; selecting another code selects another database |
 
-Preview deployments insert a `preview-` database prefix, but otherwise use the same model.
+Preview deployments add a preview prefix to the database name. Guided recovery can route the logical room to a replacement local replica while retaining the remote room identity. [Local database selection](../../public/js/storage.js) · [Recovery routing](../../public/js/guided-recovery.js)
 
 ## Repository evidence
 
@@ -62,7 +62,7 @@ Generation does not reserve a code or check remote availability before showing i
 
 ### Database identity
 
-`public/js/storage.js` uses the room code directly in the local PouchDB name. `public/js/app.js` appends the same derived name to the Cloudant account URL. There is no separate immutable room record that maps a high-entropy identity to an editable label.
+`public/js/storage.js` derives the logical local database name from the room code. `public/js/app.js` appends the same derived name to the Cloudant account URL. There is no separate immutable room record that maps a high-entropy identity to an editable label.
 
 Consequences include:
 
@@ -75,7 +75,7 @@ Consequences include:
 
 `.github/workflows/ci-cd.yml` writes the repository secret `COUCHDB_URL` into the deployed static `public/js/config.js`. The browser needs that URL to replicate directly to Cloudant.
 
-A credential-safe, read-only production check confirmed:
+The July 21, 2026 read-only production check recorded these findings:
 
 - the deployed configuration contains a credentialed URL;
 - unauthenticated database enumeration is rejected;
@@ -127,38 +127,6 @@ Generator collisions, room renaming, per-room blast radius, invitations, and rev
 unresolved architectural concerns. The accepted risk is conditional and periodically reviewed, not
 evidence that the architecture has no security debt.
 
-## Threat and failure scenarios
-
-This section describes capability, not evidence that any event occurred.
-
-### Accidental collision
-
-Two households generate or choose the same room code. Both clients address the same Cloudant database and may replicate documents into one revision namespace. Data can become visible across households or conflict during synchronization.
-
-### Room-code disclosure
-
-A room code appears in a screenshot or message. Through the normal application, another user can enter the code without a separate authentication or invitation check.
-
-### Credential extraction
-
-A user reads the deployed `config.js` or browser network configuration. Because the observed credential is account-wide and administrative, the user does not need to guess a room code and can operate outside the Fortudo UI.
-
-### Remote destructive write
-
-An authorized or unauthorized credential holder deletes or changes documents. Connected clients may pull deletion tombstones or modified revisions, so local-first storage does not guarantee isolation from remote damage.
-
-### Credential rotation
-
-Rotating the shared credential invalidates synchronization for every room and client simultaneously. Embedding a replacement account-wide credential restores functionality but recreates the same exposure.
-
-### Room rename
-
-Because the displayed value is also the database locator, there is no safe metadata-only rename. Selecting a different code points at a different local and remote database unless data is explicitly migrated.
-
-### Invitation revocation
-
-There is no invitation object or member-specific credential to revoke. Changing the room code requires changing identity and moving data, while rotating the account credential affects every room.
-
 ## Security characterization
 
 Risk severity and risk disposition are different:
@@ -172,6 +140,8 @@ Risk severity and risk disposition are different:
 This accepted risk does not automatically block unrelated work. It should become a release blocker if the application is offered to untrusted users, stores data outside the accepted sensitivity, or expands beyond the household deployment model without a new authorization design.
 
 ## Target architecture
+
+These proposals have no implementation or deployment approval in this risk record.
 
 The future room model should separate identity, presentation, and authorization.
 

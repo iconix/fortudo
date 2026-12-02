@@ -1,7 +1,6 @@
 # Cloud deletion-marker expiry: review brief
 
-Status: implemented for PR review on November 10, 2026. No production deployment,
-user-data mutation, or actual-device repair is part of this change.
+[PR #131](https://github.com/iconix/fortudo/pull/131) merged the deletion-marker handling and its PouchDB regression fixture in `71a6c51`. This brief records the observable missing-revision behavior and the bounds of the local reproduction. The [dat-411 recovery review](DAT-411-RECOVERY-REVIEW.md) holds the original device evidence.
 
 ## Reproduction
 
