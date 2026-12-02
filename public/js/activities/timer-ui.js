@@ -30,6 +30,25 @@ function shouldSuppressTimerFieldPersistence() {
     );
 }
 
+function bindTimerField(field, signal, persist) {
+    field.addEventListener(
+        'focusout',
+        (event) => {
+            timerUiState.suppressFieldPersistence =
+                !!getRunningActivity() &&
+                event.relatedTarget === document.getElementById('start-timer-btn');
+        },
+        { signal }
+    );
+    field.addEventListener(
+        'change',
+        () => {
+            if (!shouldSuppressTimerFieldPersistence()) persist();
+        },
+        { signal }
+    );
+}
+
 function moveStartTimerButton(targetId) {
     const startTimerButton = document.getElementById('start-timer-btn');
     const target = document.getElementById(targetId);
@@ -560,40 +579,23 @@ export function initializeTimerUI(deps) {
 
     const timerDescriptionInput = document.getElementById('timer-description');
     if (timerDescriptionInput instanceof HTMLInputElement) {
-        timerDescriptionInput.addEventListener(
-            'focusout',
-            (event) => {
-                timerUiState.suppressFieldPersistence =
-                    !!getRunningActivity() &&
-                    event.relatedTarget === document.getElementById('start-timer-btn');
-            },
-            { signal }
-        );
-        timerDescriptionInput.addEventListener(
-            'change',
-            () => {
-                if (shouldSuppressTimerFieldPersistence()) {
-                    return;
-                }
-                const previousValue = getRunningActivity()?.description || '';
-                void queueTimerMutation(() =>
-                    updateRunningActivity({ description: timerDescriptionInput.value }).then(
-                        (result) => {
-                            if (result?.success && result.runningActivity) {
-                                timerDescriptionInput.value =
-                                    result.runningActivity.description || '';
-                                refreshTimerDerivedViews();
-                                return;
-                            }
-
-                            timerDescriptionInput.value = previousValue;
-                            showAlert(result?.reason || 'Could not update timer.', 'sky');
+        bindTimerField(timerDescriptionInput, signal, () => {
+            const previousValue = getRunningActivity()?.description || '';
+            void queueTimerMutation(() =>
+                updateRunningActivity({ description: timerDescriptionInput.value }).then(
+                    (result) => {
+                        if (result?.success && result.runningActivity) {
+                            timerDescriptionInput.value = result.runningActivity.description || '';
+                            refreshTimerDerivedViews();
+                            return;
                         }
-                    )
-                );
-            },
-            { signal }
-        );
+
+                        timerDescriptionInput.value = previousValue;
+                        showAlert(result?.reason || 'Could not update timer.', 'sky');
+                    }
+                )
+            );
+        });
     }
 
     const timerCategorySelect = document.getElementById('timer-category');
@@ -603,95 +605,63 @@ export function initializeTimerUI(deps) {
             document.getElementById('timer-category-color-indicator'),
             { signal }
         );
-        timerCategorySelect.addEventListener(
-            'focusout',
-            (event) => {
-                timerUiState.suppressFieldPersistence =
-                    !!getRunningActivity() &&
-                    event.relatedTarget === document.getElementById('start-timer-btn');
-            },
-            { signal }
-        );
-        timerCategorySelect.addEventListener(
-            'change',
-            () => {
-                if (shouldSuppressTimerFieldPersistence()) {
-                    return;
-                }
-                const previousValue = getRunningActivity()?.category || '';
-                void queueTimerMutation(() =>
-                    updateRunningActivity({ category: timerCategorySelect.value || null }).then(
-                        (result) => {
-                            if (result?.success && result.runningActivity) {
-                                timerCategorySelect.value = result.runningActivity.category || '';
-                                updateCategoryColorDot(
-                                    timerCategorySelect,
-                                    document.getElementById('timer-category-color-indicator')
-                                );
-                                refreshTimerDerivedViews();
-                                return;
-                            }
-
-                            timerCategorySelect.value = previousValue;
+        bindTimerField(timerCategorySelect, signal, () => {
+            const previousValue = getRunningActivity()?.category || '';
+            void queueTimerMutation(() =>
+                updateRunningActivity({ category: timerCategorySelect.value || null }).then(
+                    (result) => {
+                        if (result?.success && result.runningActivity) {
+                            timerCategorySelect.value = result.runningActivity.category || '';
                             updateCategoryColorDot(
                                 timerCategorySelect,
                                 document.getElementById('timer-category-color-indicator')
                             );
-                            showAlert(result?.reason || 'Could not update timer.', 'sky');
+                            refreshTimerDerivedViews();
+                            return;
                         }
-                    )
-                );
-            },
-            { signal }
-        );
+
+                        timerCategorySelect.value = previousValue;
+                        updateCategoryColorDot(
+                            timerCategorySelect,
+                            document.getElementById('timer-category-color-indicator')
+                        );
+                        showAlert(result?.reason || 'Could not update timer.', 'sky');
+                    }
+                )
+            );
+        });
     }
 
     const timerStartTimeInput = document.getElementById('timer-start-time');
     if (timerStartTimeInput instanceof HTMLInputElement) {
-        timerStartTimeInput.addEventListener(
-            'focusout',
-            (event) => {
-                timerUiState.suppressFieldPersistence =
-                    !!getRunningActivity() &&
-                    event.relatedTarget === document.getElementById('start-timer-btn');
-            },
-            { signal }
-        );
-        timerStartTimeInput.addEventListener(
-            'change',
-            () => {
-                if (shouldSuppressTimerFieldPersistence()) {
-                    return;
-                }
-                const runningActivity = getRunningActivity();
-                if (!runningActivity || !timerStartTimeInput.value) {
-                    return;
-                }
+        bindTimerField(timerStartTimeInput, signal, () => {
+            const runningActivity = getRunningActivity();
+            if (!runningActivity || !timerStartTimeInput.value) {
+                return;
+            }
 
-                const previousDate = new Date(runningActivity.startDateTime);
-                const previousValue = `${String(previousDate.getHours()).padStart(2, '0')}:${String(
-                    previousDate.getMinutes()
-                ).padStart(2, '0')}`;
-                const nextStartDate = new Date(runningActivity.startDateTime);
-                const [hours, minutes] = timerStartTimeInput.value.split(':').map(Number);
-                nextStartDate.setHours(hours, minutes, 0, 0);
+            const previousDate = new Date(runningActivity.startDateTime);
+            const previousValue = `${String(previousDate.getHours()).padStart(2, '0')}:${String(
+                previousDate.getMinutes()
+            ).padStart(2, '0')}`;
+            const nextStartDate = new Date(runningActivity.startDateTime);
+            const [hours, minutes] = timerStartTimeInput.value.split(':').map(Number);
+            nextStartDate.setHours(hours, minutes, 0, 0);
 
-                void queueTimerMutation(() =>
-                    updateRunningActivity({ startDateTime: nextStartDate.toISOString() }).then(
-                        (result) => {
-                            if (result?.success && result.runningActivity) {
-                                showTimerDisplay(result.runningActivity);
-                                refreshTimerDerivedViews();
-                                return;
-                            }
-
-                            timerStartTimeInput.value = previousValue;
-                            showAlert(result?.reason || 'Could not update timer.', 'sky');
+            void queueTimerMutation(() =>
+                updateRunningActivity({ startDateTime: nextStartDate.toISOString() }).then(
+                    (result) => {
+                        if (result?.success && result.runningActivity) {
+                            showTimerDisplay(result.runningActivity);
+                            refreshTimerDerivedViews();
+                            return;
                         }
-                    )
-                );
-            },
-            { signal }
-        );
+
+                        timerStartTimeInput.value = previousValue;
+                        showAlert(result?.reason || 'Could not update timer.', 'sky');
+                    }
+                )
+            );
+        });
     }
 }

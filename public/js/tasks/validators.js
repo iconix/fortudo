@@ -17,15 +17,6 @@ export function isScheduledTask(task) {
     );
 }
 
-/**
- * Checks if a task is an unscheduled task
- * @param {Object} task - Task to check
- * @returns {boolean} True if task is unscheduled type
- */
-export function isUnscheduledTask(task) {
-    return task && task.type === 'unscheduled';
-}
-
 // ============================================================================
 // TASK DATA VALIDATION
 // ============================================================================
@@ -117,20 +108,7 @@ export function isValidTaskData(description, taskType, duration, startTime, estD
         return validateScheduledTaskFields(duration, startTime);
     }
 
-    if (taskType === 'unscheduled') {
-        if (
-            estDuration !== undefined &&
-            estDuration !== null &&
-            (isNaN(estDuration) || estDuration < 0)
-        ) {
-            return {
-                isValid: false,
-                reason: 'Estimated duration must be a non-negative number for unscheduled tasks.'
-            };
-        }
-    }
-
-    return { isValid: true };
+    return validateUnscheduledTaskFields(undefined, estDuration);
 }
 
 // ============================================================================
@@ -154,17 +132,4 @@ export function validateTaskForRescheduling(task) {
         isValid: missingFields.length === 0,
         missingFields
     };
-}
-
-/**
- * Validates a task index against the tasks array length
- * @param {number} index - Index to validate
- * @param {number} arrayLength - Length of tasks array
- * @returns {{isValid: boolean, reason?: string}}
- */
-export function validateTaskIndex(index, arrayLength) {
-    if (index < 0 || index >= arrayLength) {
-        return { isValid: false, reason: 'Invalid task index.' };
-    }
-    return { isValid: true };
 }

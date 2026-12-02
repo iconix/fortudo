@@ -9,6 +9,9 @@ function normalizeRunningActivityConfig(config) {
 
     return {
         ...(config.activityId ? { id: config.activityId } : {}),
+        ...(config.sourceTaskRevision ? { sourceTaskRevision: config.sourceTaskRevision } : {}),
+        ...(config.keepSourceTask === true ? { keepSourceTask: true } : {}),
+        ...(config.sourceCleanupPending === true ? { sourceCleanupPending: true } : {}),
         description: config.description,
         category: config.category || null,
         ...(config.categoryId ? { categoryId: config.categoryId } : {}),
@@ -30,6 +33,11 @@ export async function saveRunningActivityConfig(runningActivity, storageOptions 
     const config = {
         id: RUNNING_ACTIVITY_CONFIG_ID,
         ...(runningActivity.id ? { activityId: runningActivity.id } : {}),
+        ...(runningActivity.sourceTaskRevision
+            ? { sourceTaskRevision: runningActivity.sourceTaskRevision }
+            : {}),
+        ...(runningActivity.keepSourceTask === true ? { keepSourceTask: true } : {}),
+        ...(runningActivity.sourceCleanupPending === true ? { sourceCleanupPending: true } : {}),
         description: runningActivity.description,
         category: runningActivity.category || null,
         ...(runningActivity.categoryId ? { categoryId: runningActivity.categoryId } : {}),

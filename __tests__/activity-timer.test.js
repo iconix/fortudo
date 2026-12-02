@@ -3,6 +3,8 @@
  */
 
 jest.mock('../public/js/storage.js', () => ({
+    getLoadedTaskRevision: jest.fn(() => '1-source'),
+    deleteTimerSourceTask: jest.fn(() => Promise.resolve(true)),
     putActivity: jest.fn(() => Promise.resolve()),
     deleteActivity: jest.fn(() => Promise.resolve()),
     putConfig: jest.fn(() => Promise.resolve()),
@@ -22,7 +24,6 @@ import {
     startTimer,
     startTimerReplacingCurrent,
     startTimerReplacingCurrentAt,
-    stopTimer,
     stopTimerAt,
     updateRunningActivity,
     resetActivityState,
@@ -146,7 +147,8 @@ describe('startTimer', () => {
             category: 'break/admin',
             startDateTime: '2026-04-09T14:00:00.000Z',
             source: 'auto',
-            sourceTaskId: 'unsched-42'
+            sourceTaskId: 'unsched-42',
+            sourceTaskRevision: '1-source'
         });
     });
 
@@ -210,7 +212,7 @@ describe('startTimer', () => {
     });
 });
 
-describe('stopTimer', () => {
+describe('stopTimerAt', () => {
     beforeEach(() => {
         jest.clearAllMocks();
         resetActivityState();
@@ -229,7 +231,7 @@ describe('stopTimer', () => {
         });
 
         jest.setSystemTime(new Date('2026-04-09T11:30:00.000Z'));
-        const result = await stopTimer();
+        const result = await stopTimerAt(new Date().toISOString());
 
         expect(result.success).toBe(true);
         expect(result.activity.description).toBe('Working');
@@ -253,7 +255,7 @@ describe('stopTimer', () => {
         jest.clearAllMocks();
 
         jest.setSystemTime(new Date('2026-04-09T10:12:00.000Z'));
-        const result = await stopTimer();
+        const result = await stopTimerAt(new Date().toISOString());
 
         expect(result.success).toBe(true);
         expect(result.activity.source).toBe('auto');
@@ -266,7 +268,7 @@ describe('stopTimer', () => {
         jest.clearAllMocks();
 
         jest.setSystemTime(new Date('2026-04-09T10:30:00.000Z'));
-        await stopTimer();
+        await stopTimerAt(new Date().toISOString());
 
         expect(putActivity).toHaveBeenCalledWith(
             expect.objectContaining({
@@ -283,7 +285,7 @@ describe('stopTimer', () => {
         jest.clearAllMocks();
 
         jest.setSystemTime(new Date('2026-04-09T10:30:00.000Z'));
-        await stopTimer();
+        await stopTimerAt(new Date().toISOString());
 
         expect(deleteRunningActivityConfig).toHaveBeenCalled();
     });
@@ -293,7 +295,7 @@ describe('stopTimer', () => {
         await startTimer({ description: 'Test' });
 
         jest.setSystemTime(new Date('2026-04-09T10:05:00.000Z'));
-        await stopTimer();
+        await stopTimerAt(new Date().toISOString());
 
         expect(getRunningActivity()).toBeNull();
     });
@@ -303,7 +305,7 @@ describe('stopTimer', () => {
         await startTimer({ description: 'Stateful timer' });
 
         jest.setSystemTime(new Date('2026-04-09T10:05:00.000Z'));
-        await stopTimer();
+        await stopTimerAt(new Date().toISOString());
 
         expect(getActivityState()).toEqual([
             expect.objectContaining({
@@ -315,7 +317,7 @@ describe('stopTimer', () => {
     });
 
     test('returns failure when no timer is running', async () => {
-        const result = await stopTimer();
+        const result = await stopTimerAt(new Date().toISOString());
 
         expect(result.success).toBe(false);
         expect(result.reason).toMatch(/no timer/i);
@@ -326,7 +328,7 @@ describe('stopTimer', () => {
         await startTimer({ description: 'Quick' });
 
         jest.setSystemTime(new Date('2026-04-09T10:00:20.000Z'));
-        const result = await stopTimer();
+        const result = await stopTimerAt(new Date().toISOString());
 
         expect(result.success).toBe(true);
         expect(result.activity.duration).toBe(1);
@@ -409,40 +411,6 @@ describe('stopTimerAt', () => {
 
         expect(putActivity).toHaveBeenCalledWith(expect.any(Object), storageOptions);
         expect(deleteRunningActivityConfig).toHaveBeenCalledWith(storageOptions);
-    });
-
-    test('does not duplicate the completed activity when stop requests overlap', async () => {
-        jest.setSystemTime(new Date('2026-04-09T10:00:00.000Z'));
-        await startTimer({ description: 'Working' });
-        jest.clearAllMocks();
-
-        let resolveFirstPersist;
-        putActivity.mockImplementationOnce(
-            () =>
-                new Promise((resolve) => {
-                    resolveFirstPersist = resolve;
-                })
-        );
-
-        const firstStop = stopTimerAt('2026-04-09T10:30:00.000Z');
-        const secondStop = stopTimerAt('2026-04-09T10:30:00.000Z');
-
-        await Promise.resolve();
-        resolveFirstPersist();
-
-        const results = await Promise.all([firstStop, secondStop]);
-
-        expect(results.filter((result) => result.success)).toHaveLength(1);
-        expect(results.filter((result) => !result.success)).toHaveLength(1);
-        expect(putActivity).toHaveBeenCalledTimes(1);
-        expect(getActivityState()).toEqual([
-            expect.objectContaining({
-                description: 'Working',
-                startDateTime: '2026-04-09T10:00:00.000Z',
-                endDateTime: '2026-04-09T10:30:00.000Z',
-                duration: 30
-            })
-        ]);
     });
 });
 

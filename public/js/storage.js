@@ -22,7 +22,7 @@ import {
     stripWriterContract,
     validateLocalDocumentContract
 } from './document-contract.js';
-import { buildLocalRecoveryBundle, downloadLocalRecoveryBundle } from './local-recovery.js';
+import { downloadLocalRecoveryBundle } from './local-recovery.js';
 import {
     createGuidedRecovery,
     getRecoveryRoute,
@@ -353,6 +353,10 @@ async function deleteTypedDoc(id, docType, logLabel, options = {}) {
         return;
     }
 
+    await deleteRevision(id, rev, revStore, options);
+}
+
+async function deleteRevision(id, rev, revStore, options) {
     try {
         const result = await db.put(
             createContractedDocument({ _id: id, _rev: rev, _deleted: true })
@@ -366,6 +370,27 @@ async function deleteTypedDoc(id, docType, logLabel, options = {}) {
         revStore.delete(id);
     }
     requestSyncAfterWrite(options);
+}
+
+export function getLoadedTaskRevision(id) {
+    return taskRevMap.get(id) || null;
+}
+
+export async function deleteTimerSourceTask(id, expectedRevision, options) {
+    ensureStorageInitialized();
+    assertCanPersist(options);
+    let doc;
+    try {
+        doc = await db.get(id);
+    } catch (error) {
+        if (error.status === 404) return true;
+        throw error;
+    }
+    if (getStoredDocType(doc) === DOC_TYPES.TASK && doc.type === 'unscheduled') {
+        if (doc._rev !== expectedRevision) return false;
+        await deleteRevision(id, expectedRevision, getRevStore(DOC_TYPES.TASK), options);
+    }
+    return true;
 }
 
 async function loadTypedDocById(id, predicate, docType) {
@@ -662,25 +687,7 @@ export async function putTasks(tasksToPut) {
             return doc;
         })
     );
-    const results = await db.bulkDocs(docs);
-    const succeededIds = [];
-
-    for (const result of results) {
-        if (result.ok) {
-            taskRevMap.set(result.id, result.rev);
-            succeededIds.push(result.id);
-            recordExpectedRevision(result.id, result.rev);
-        }
-    }
-
-    if (succeededIds.length > 0) {
-        debouncedSync();
-    }
-    if (results.some((result) => !result.ok)) {
-        throw new TaskBatchWriteError(results);
-    }
-
-    return { succeededIds };
+    return finishTaskBatch(await db.bulkDocs(docs), { deleting: false });
 }
 
 /**
@@ -741,23 +748,20 @@ export async function deleteTasks(taskIds) {
             createContractedDocument({ _id: id, _rev: revision, _deleted: true })
         )
     );
+    return finishTaskBatch(results, { deleting: true, alreadyDeletedIds });
+}
+
+function finishTaskBatch(results, { deleting, alreadyDeletedIds = [] }) {
     const succeededIds = [...alreadyDeletedIds];
-
-    for (const result of results) {
-        if (result.ok) {
-            taskRevMap.delete(result.id);
-            succeededIds.push(result.id);
-            recordExpectedRevision(result.id, result.rev);
-        }
+    for (const row of results) {
+        if (!row.ok) continue;
+        if (deleting) taskRevMap.delete(row.id);
+        else taskRevMap.set(row.id, row.rev);
+        succeededIds.push(row.id);
+        recordExpectedRevision(row.id, row.rev);
     }
-
-    if (results.some((result) => result.ok)) {
-        debouncedSync();
-    }
-    if (results.some((result) => !result.ok)) {
-        throw new TaskBatchWriteError(results);
-    }
-
+    if (succeededIds.length > alreadyDeletedIds.length) debouncedSync();
+    if (results.some((row) => !row.ok)) throw new TaskBatchWriteError(results);
     return { succeededIds };
 }
 
@@ -795,6 +799,10 @@ export async function loadTasks() {
  * Load all activity documents.
  * @returns {Promise<Object[]>}
  */
+export function loadActivityById(id) {
+    return loadTypedDocById(id, isActivityDoc, DOC_TYPES.ACTIVITY);
+}
+
 export async function loadActivities() {
     return loadDocsByPredicate(isActivityDoc, DOC_TYPES.ACTIVITY);
 }
@@ -1017,19 +1025,6 @@ export async function createStorageRecoverySession({ signal, onProgress = () => 
             await archive.close();
             await remote?.close();
         }
-    };
-}
-
-/**
- * Download the sensitive current-leaf recovery bundle without logging its contents.
- */
-export async function exportLocalRecoveryBundle() {
-    ensureStorageInitialized();
-    const bundle = await buildLocalRecoveryBundle(db, getLastDivergenceAudit?.());
-    downloadLocalRecoveryBundle(bundle);
-    return {
-        leafCount: bundle.manifest.leafCount,
-        manifestChecksum: bundle.manifestChecksum
     };
 }
 

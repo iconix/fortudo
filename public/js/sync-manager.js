@@ -352,18 +352,7 @@ export function initSync(db, remote, options = {}) {
     remoteUrl = remote;
     remoteDatabase = options.remoteDb || createRemoteDatabase(remote);
     syncStatus = remote ? 'checking' : 'idle';
-    syncInFlight = false;
-    lastSyncStartedAt = 0;
-    inFlightSyncPromise = null;
-    retryAfterInFlightFailureRequested = false;
-    reconnectRetrySessionId = null;
-    remoteContract = null;
-    lastAudit = null;
-    auditGeneration = 0;
-    auditedGeneration = null;
-    controlledPullSessionId = null;
-    expectedLocalRevisions.clear();
-    rejectedLocalRevisions.clear();
+    resetSyncSessionState();
     observeLocalChanges();
     const currentSessionId = syncSessionId;
     preflightPromise = remoteDatabase
@@ -584,6 +573,22 @@ export async function waitForIdleSync() {
     }
 }
 
+function resetSyncSessionState() {
+    syncInFlight = false;
+    lastSyncStartedAt = 0;
+    inFlightSyncPromise = null;
+    preflightPromise = null;
+    retryAfterInFlightFailureRequested = false;
+    reconnectRetrySessionId = null;
+    remoteContract = null;
+    lastAudit = null;
+    auditGeneration = 0;
+    auditedGeneration = null;
+    controlledPullSessionId = null;
+    expectedLocalRevisions.clear();
+    rejectedLocalRevisions.clear();
+}
+
 export function teardownSync({ preserveCallbacks = false } = {}) {
     transportController?.abort();
     transportController = null;
@@ -598,19 +603,7 @@ export function teardownSync({ preserveCallbacks = false } = {}) {
     remoteUrl = null;
     remoteDatabase = null;
     syncStatus = 'idle';
-    syncInFlight = false;
-    lastSyncStartedAt = 0;
-    inFlightSyncPromise = null;
-    preflightPromise = null;
-    retryAfterInFlightFailureRequested = false;
-    reconnectRetrySessionId = null;
-    remoteContract = null;
-    lastAudit = null;
-    auditGeneration = 0;
-    auditedGeneration = null;
-    controlledPullSessionId = null;
-    expectedLocalRevisions.clear();
-    rejectedLocalRevisions.clear();
+    resetSyncSessionState();
     if (!preserveCallbacks) {
         statusCallbacks.clear();
         dataChangeCallbacks.clear();

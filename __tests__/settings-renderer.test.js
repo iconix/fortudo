@@ -926,6 +926,30 @@ describe('settings-renderer', () => {
             expect(linkedForm.querySelector('[name="edit-category-color"]').disabled).toBe(false);
         });
 
+        test.each([
+            ['group', 'work', openInlineGroupEditor],
+            ['category', 'work/deep', openInlineCategoryEditor]
+        ])(
+            'replacing a %s archives the original and creates a separate record',
+            async (kind, key, openEditor) => {
+                const onTaxonomyChanged = jest.fn();
+                await renderEnabledSettings({ onTaxonomyChanged });
+                const form = await openEditor(key);
+                form.querySelector(`[name="edit-${kind}-label"]`).value = 'Replacement';
+                form.querySelector(`.btn-replace-${kind}`).click();
+
+                await waitForCondition(() => onTaxonomyChanged.mock.calls.length > 0);
+                const records =
+                    kind === 'group'
+                        ? getTaxonomySnapshot().groups
+                        : getTaxonomySnapshot().categories;
+                expect(records.find((record) => record.key === key).status).toBe('archived');
+                expect(records).toContainEqual(
+                    expect.objectContaining({ label: 'Replacement', status: 'active' })
+                );
+            }
+        );
+
         test('choosing inherited tones deliberately relinks a custom category', async () => {
             await renderEnabledSettings();
 

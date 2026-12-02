@@ -112,3 +112,49 @@ test('repair updates the current timer winner while preserving its corroborating
     expect(preservedLeaf.endDateTime).toBe(shortEnd);
     expect(preservedLeaf.duration).toBe(26);
 });
+
+test.each([0, 1, 2])(
+    'retry after interruption at repair write %i preserves every committed revision',
+    async (interruptAt) => {
+        await initStorage(`partial-repair-${roomCounter++}-${Date.now()}`, { adapter: 'memory' });
+        const db = getDb();
+        const ids = ['first', 'second', 'third', 'last'];
+        for (const [i, id] of ids.entries()) {
+            const start = Date.parse(iso('09:00')) + i * 3600000;
+            await putActivity({
+                id,
+                description: id,
+                source: 'manual',
+                sourceTaskId: null,
+                startDateTime: new Date(start).toISOString(),
+                endDateTime: new Date(start + 7200000).toISOString(),
+                duration: 120
+            });
+        }
+        await loadActivitiesState();
+        const preview = () => getActivityOverlapTruncationPreviewForDate('2026-04-07');
+        const repair = (view) => truncateActivityOverlapsForDate('2026-04-07', view);
+        const put = db.put.bind(db);
+        const fail = jest
+            .spyOn(db, 'put')
+            .mockImplementation((doc, ...args) =>
+                doc._id === ids[interruptAt]
+                    ? Promise.reject(new Error('interrupted write'))
+                    : put(doc, ...args)
+            );
+        let first;
+        try {
+            first = await repair(preview());
+        } finally {
+            fail.mockRestore();
+        }
+        expect(first.truncatedActivityIds).toEqual(ids.slice(0, interruptAt));
+        const committed = await Promise.all(first.truncatedActivityIds.map((id) => db.get(id)));
+        await loadActivitiesState();
+        expect(preview().truncatedActivityIds).toEqual(ids.slice(interruptAt, -1));
+        expect((await repair(preview())).success).toBe(true);
+        for (const row of committed) expect((await db.get(row._id))._rev).toBe(row._rev);
+        expect(preview().truncatedCount).toBe(0);
+        for (const id of ids.slice(0, -1)) expect((await db.get(id)).duration).toBe(60);
+    }
+);

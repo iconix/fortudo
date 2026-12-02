@@ -492,8 +492,7 @@ describe('Reschedule Engine Tests', () => {
 
             const message = generateLockedConflictMessage(newTask, validationResult);
             expect(message).toContain("Can't fit this task");
-            expect(message).toContain('Meeting');
-            expect(message).toContain('locked');
+            expect(message).toMatch(/^ {2}\u2022 Meeting \(locked\) at /m);
         });
 
         test('includes available time slots when gaps exist', () => {
@@ -506,7 +505,7 @@ describe('Reschedule Engine Tests', () => {
             };
 
             const message = generateLockedConflictMessage(newTask, validationResult);
-            expect(message).toContain('Available time slots');
+            expect(message).toMatch(/^ {2}\u2022 .*\(\d+ min available\)$/m);
         });
 
         test('shows "no gaps" message when no available slots for task duration', () => {

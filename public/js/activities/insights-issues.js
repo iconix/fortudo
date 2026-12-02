@@ -1,3 +1,4 @@
+import { hasDisplayedMinuteOverlap } from './insights-intervals.js';
 /**
  * Detects activity data issues that can affect insights and historical reporting.
  * @param {Array<Object>} activities - Activity records.
@@ -136,17 +137,4 @@ function compareOldestFirst(left, right) {
     return new Date(left.startDateTime) - new Date(right.startDateTime);
 }
 
-function getDisplayedMinuteTime(date) {
-    return new Date(
-        date.getFullYear(),
-        date.getMonth(),
-        date.getDate(),
-        date.getHours(),
-        date.getMinutes()
-    ).getTime();
-}
-
-function hasDisplayedMinuteOverlap(startDate, previousEndDate) {
-    return getDisplayedMinuteTime(startDate) < getDisplayedMinuteTime(previousEndDate);
-}
 import { resolveCategoryReference } from '../taxonomy/taxonomy-selectors.js';
