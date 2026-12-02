@@ -151,3 +151,42 @@ def test_insights_selected_day_scopes_details(app_server):
         finally:
             context.close()
             browser.close()
+
+
+@pytest.mark.parametrize("first_end, second_start, overlaps", [
+    ("05:40", "06:20", False),
+    ("06:10", "05:55", True),
+])
+def test_fall_back_overlap_uses_both_occurrences_of_one_am(app_server, first_end, second_start, overlaps):
+    with sync_playwright() as playwright:
+        browser, context, page = launch_e2e_page(
+            playwright, context_options={"timezone_id": "America/New_York"}
+        )
+        try:
+            def activity(name, start, end):
+                return {
+                    "_id": name, "id": name, "docType": "activity", "source": "manual",
+                    "description": name, "startDateTime": f"2026-11-01T{start}:00.000Z",
+                    "endDateTime": f"2026-11-01T{end}:00.000Z",
+                }
+
+            first = activity("first", "04:30", first_end)
+            second = activity("second", second_start, "07:30")
+            seed_and_enter_room(page, "repeated-hour", [activities_config(), first, second])
+            observed = page.evaluate("""async () => {
+                const {detectActivityDataIssues} = await import('/js/activities/insights-issues.js');
+                const m = await import('/js/activities/manager.js');
+                const rows = await m.loadActivitiesState();
+                const preview = m.getActivityOverlapTruncationPreviewForDate('2026-11-01');
+                return {
+                    reported: detectActivityDataIssues(rows).some(issue => issue.type === 'overlap'),
+                    repairs: preview.changes.map(c => [c.activityId, c.nextEndDateTime])
+                };
+            }""")
+            assert observed == {
+                "reported": overlaps,
+                "repairs": [["first", second["startDateTime"]]] if overlaps else [],
+            }
+        finally:
+            context.close()
+            browser.close()

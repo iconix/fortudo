@@ -1,5 +1,5 @@
 import { extractDateFromDateTime } from '../utils.js';
-import { roundDurationMilliseconds } from './duration.js';
+import { MILLISECONDS_PER_MINUTE, roundDurationMilliseconds } from './duration.js';
 
 /**
  * Parses a YYYY-MM-DD value as a local midnight date.
@@ -175,9 +175,12 @@ function isPointWithinInterval(point, visibleInterval) {
     return point >= visibleInterval.start && point < visibleInterval.end;
 }
 
-/** Compare wall-clock minutes without changing the timestamps used for a repair. */
+/** Ignore sub-minute differences while retaining the offset of each instant. */
 export function hasDisplayedMinuteOverlap(start, end) {
-    return new Date(start).setSeconds(0, 0) < new Date(end).setSeconds(0, 0);
+    return (
+        Math.floor(new Date(start).getTime() / MILLISECONDS_PER_MINUTE) <
+        Math.floor(new Date(end).getTime() / MILLISECONDS_PER_MINUTE)
+    );
 }
 
 /** Only saved, completed activities contribute to the historical views. */
