@@ -1,7 +1,8 @@
 import { extractDateFromDateTime } from '../utils.js';
-import { resolveCategoryKey, resolveCategoryReference } from '../taxonomy/taxonomy-selectors.js';
+import { getInsightCategory } from './insights-category.js';
 import { detectActivityDataIssues } from './insights-issues.js';
 import {
+    isCompletedActivity,
     getClippedDurationInterval,
     getDateRangeInterval,
     getDayInterval,
@@ -97,7 +98,7 @@ function buildTimelineBlock(item, visibleInterval, now) {
         startDateTime: clippedInterval ? clippedInterval.start.toISOString() : item.startDateTime,
         endDateTime: clippedInterval ? clippedInterval.end.toISOString() : item.endDateTime,
         duration,
-        categoryMeta: getCategoryMeta(item),
+        categoryMeta: getInsightCategory(item),
         leftPercent: (startMinutes / MINUTES_PER_DAY) * 100,
         widthPercent: (duration / MINUTES_PER_DAY) * 100,
         source: item.source,
@@ -131,39 +132,6 @@ function normalizeRunningActivity(runningActivity, today, now) {
     };
 }
 
-function getCategoryMeta(item) {
-    const resolved =
-        typeof resolveCategoryReference === 'function'
-            ? resolveCategoryReference(item)
-            : item.category
-              ? resolveCategoryKey(item.category)
-              : null;
-
-    if (!resolved) {
-        return {
-            key: 'uncategorized',
-            label: 'Uncategorized',
-            color: '#64748b'
-        };
-    }
-
-    if (!resolved.record) {
-        return {
-            key: `unknown-category:${item.categoryId || item.category || 'missing'}`,
-            label: 'Unknown category',
-            color: '#64748b',
-            isIntegrityIssue: true
-        };
-    }
-
-    return {
-        key: resolved.record.id || resolved.record.key,
-        label: resolved.record.label,
-        color: resolved.record.color,
-        isIntegrityIssue: Boolean(resolved.integrityIssue)
-    };
-}
-
 function isScheduledOnDate(task, dayInterval) {
     return task.type === 'scheduled' && itemOverlapsInterval(task, dayInterval);
 }
@@ -179,10 +147,6 @@ function isActivityVisibleInLogRange(activityItem, dateRange) {
         itemOverlapsInterval(activityItem, rangeInterval) ||
         invalidActivityTouchesInterval(activityItem, rangeInterval)
     );
-}
-
-function isCompletedActivity(activityItem) {
-    return activityItem.docType === 'activity' && Boolean(activityItem.endDateTime);
 }
 
 function isCurrentlyLate(task, now) {

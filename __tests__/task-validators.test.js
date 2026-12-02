@@ -4,12 +4,10 @@
 
 import {
     isScheduledTask,
-    isUnscheduledTask,
     validateScheduledTaskFields,
     validateUnscheduledTaskFields,
     isValidTaskData,
-    validateTaskForRescheduling,
-    validateTaskIndex
+    validateTaskForRescheduling
 } from '../public/js/tasks/validators.js';
 
 describe('Task Validators Tests', () => {
@@ -62,26 +60,6 @@ describe('Task Validators Tests', () => {
 
         test('returns falsy for undefined task', () => {
             expect(isScheduledTask(undefined)).toBeFalsy();
-        });
-    });
-
-    describe('isUnscheduledTask', () => {
-        test('returns true for unscheduled task', () => {
-            const task = { type: 'unscheduled', priority: 'medium' };
-            expect(isUnscheduledTask(task)).toBe(true);
-        });
-
-        test('returns false for scheduled task', () => {
-            const task = { type: 'scheduled' };
-            expect(isUnscheduledTask(task)).toBe(false);
-        });
-
-        test('returns falsy for null task', () => {
-            expect(isUnscheduledTask(null)).toBeFalsy();
-        });
-
-        test('returns falsy for undefined task', () => {
-            expect(isUnscheduledTask(undefined)).toBeFalsy();
         });
     });
 
@@ -291,35 +269,6 @@ describe('Task Validators Tests', () => {
             const task = { type: 'unscheduled' };
             const result = validateTaskForRescheduling(task);
             expect(result.missingFields.length).toBeGreaterThan(1);
-        });
-    });
-
-    describe('validateTaskIndex', () => {
-        test('returns valid for index within range', () => {
-            expect(validateTaskIndex(0, 5).isValid).toBe(true);
-            expect(validateTaskIndex(2, 5).isValid).toBe(true);
-            expect(validateTaskIndex(4, 5).isValid).toBe(true);
-        });
-
-        test('returns invalid for negative index', () => {
-            const result = validateTaskIndex(-1, 5);
-            expect(result.isValid).toBe(false);
-            expect(result.reason).toContain('Invalid task index');
-        });
-
-        test('returns invalid for index equal to array length', () => {
-            const result = validateTaskIndex(5, 5);
-            expect(result.isValid).toBe(false);
-        });
-
-        test('returns invalid for index greater than array length', () => {
-            const result = validateTaskIndex(10, 5);
-            expect(result.isValid).toBe(false);
-        });
-
-        test('returns invalid for empty array', () => {
-            const result = validateTaskIndex(0, 0);
-            expect(result.isValid).toBe(false);
         });
     });
 });

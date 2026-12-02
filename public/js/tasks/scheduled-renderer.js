@@ -14,10 +14,7 @@ import {
     formatOverlapWarning
 } from './form-utils.js';
 import { renderCategorySelectRow, syncCategoryColorDot } from '../category-form-utils.js';
-import {
-    captureFormInteractionState,
-    restoreFormInteractionState
-} from './form-interaction-state.js';
+import { captureTaskDrafts } from './form-interaction-state.js';
 import {
     getSelectableCategoryOptions,
     renderCategoryBadge
@@ -104,7 +101,7 @@ export function renderEditTaskHTML(task, index) {
                     <button type="button" class="btn-edit-cancel rounded-lg font-medium transition-all duration-300 shadow flex items-center bg-slate-700 hover:bg-slate-600 border border-slate-600" data-task-id="${escapeHtml(task.id)}" data-task-index="${index}">
                         <i class="fa-solid fa-xmark mr-2" aria-hidden="true"></i>Cancel
                     </button>
-                    <button type="submit" class="btn-save-edit rounded-lg font-medium transition-all duration-300 shadow flex items-center bg-teal-500/30 border border-teal-400/60 text-teal-200 hover:bg-teal-500/40">
+                    <button type="submit" class="${SAVE_BUTTON_DEFAULT_CLASSES}">
                         <i class="fa-solid fa-check mr-2" aria-hidden="true"></i>Save
                     </button>
                 </div>
@@ -315,54 +312,41 @@ function replaceScheduledTaskContent(taskListElement, html) {
     taskListElement.insertBefore(fragment, afterBoundary);
 }
 
-function captureScheduledEditDrafts(taskListElement) {
-    const drafts = new Map();
+const SAVE_BUTTON_DEFAULT_CLASSES =
+    'btn-save-edit rounded-lg font-medium transition-all duration-300 shadow flex items-center bg-teal-500/30 border border-teal-400/60 text-teal-200 hover:bg-teal-500/40';
+const SAVE_BUTTON_OVERLAP_CLASSES =
+    'btn-save-edit rounded-lg font-medium transition-all duration-300 shadow flex items-center bg-amber-500/30 border border-amber-400/60 text-amber-200 hover:bg-amber-500/40';
 
-    taskListElement.querySelectorAll('form[id^="edit-task-"][data-task-id]').forEach((form) => {
-        const taskId = form.getAttribute('data-task-id');
-        if (!taskId) {
-            return;
-        }
+/** Update the time hint and save action from the current draft, including after a refresh. */
+export function refreshScheduledEditPreview(form, scheduledTasks) {
+    const start = form.elements['start-time'];
+    const hours = form.elements['duration-hours'];
+    const minutes = form.elements['duration-minutes'];
+    if (!start || !hours || !minutes) return;
 
-        drafts.set(taskId, {
-            description: form.querySelector('input[name="description"]')?.value,
-            startTime: form.querySelector('input[name="start-time"]')?.value,
-            durationHours: form.querySelector('input[name="duration-hours"]')?.value,
-            durationMinutes: form.querySelector('input[name="duration-minutes"]')?.value,
-            category: form.querySelector('select[name="category"]')?.value,
-            interactionState: captureFormInteractionState(form)
-        });
-    });
+    const hint = form.querySelector('.edit-end-time-hint');
+    if (hint) {
+        const end = computeEndTimePreview(start.value, hours.value, minutes.value);
+        hint.textContent = end ? `▸ ${end}` : '';
+        hint.classList.toggle('opacity-0', !end);
+    }
 
-    return drafts;
-}
-
-function applyScheduledEditDrafts(taskListElement, drafts) {
-    taskListElement.querySelectorAll('form[id^="edit-task-"][data-task-id]').forEach((form) => {
-        const draft = drafts.get(form.getAttribute('data-task-id'));
-        if (!draft) {
-            return;
-        }
-
-        const fields = [
-            ['input[name="description"]', draft.description],
-            ['input[name="start-time"]', draft.startTime],
-            ['input[name="duration-hours"]', draft.durationHours],
-            ['input[name="duration-minutes"]', draft.durationMinutes],
-            ['select[name="category"]', draft.category]
-        ];
-
-        fields.forEach(([selector, value]) => {
-            const field = form.querySelector(selector);
-            if (
-                value !== undefined &&
-                (field instanceof HTMLInputElement || field instanceof HTMLSelectElement)
-            ) {
-                field.value = value;
-            }
-        });
-        restoreFormInteractionState(form, draft.interactionState);
-    });
+    const warning = form.querySelector('.edit-overlap-warning');
+    const save = form.querySelector('.btn-save-edit');
+    if (!warning || !save) return;
+    const result = computeOverlapPreview(
+        start.value,
+        hours.value,
+        minutes.value,
+        scheduledTasks,
+        form.dataset.taskId
+    );
+    const message = result?.overlaps.length ? formatOverlapWarning(result.overlaps) : '';
+    if (warning.textContent !== message) warning.textContent = message;
+    save.innerHTML = message
+        ? '<i class="fa-solid fa-triangle-exclamation mr-2" aria-hidden="true"></i>Reschedule'
+        : '<i class="fa-solid fa-check mr-2" aria-hidden="true"></i>Save';
+    save.className = message ? SAVE_BUTTON_OVERLAP_CLASSES : SAVE_BUTTON_DEFAULT_CLASSES;
 }
 
 /**
@@ -404,7 +388,8 @@ export function renderTasks(
 
     const gaps = findScheduleGaps(tasksToRender);
     const gapAfterTask = new Map(gaps.map((g) => [g.afterTaskId, g]));
-    const editDrafts = captureScheduledEditDrafts(taskListElement);
+    const editorSelector = 'form[id^="edit-task-"][data-task-id]';
+    const restoreDraft = captureTaskDrafts(taskListElement, editorSelector);
 
     let html = '';
     scheduledTasks.forEach((task) => {
@@ -427,62 +412,15 @@ export function renderTasks(
     beforeBoundary.dataset.boundaryTime = scheduledTasks[0].startDateTime;
     afterBoundary.dataset.boundaryTime = scheduledTasks[scheduledTasks.length - 1].endDateTime;
     replaceScheduledTaskContent(taskListElement, html);
-    applyScheduledEditDrafts(taskListElement, editDrafts);
 
     // Populate end time hints and overlap warnings for any edit forms
-    taskListElement.querySelectorAll('form[id^="edit-task-"]').forEach((form) => {
-        const startInput = form.querySelector('input[name="start-time"]');
-        const hoursInput = form.querySelector('input[name="duration-hours"]');
-        const minutesInput = form.querySelector('input[name="duration-minutes"]');
-        const categorySelect = form.querySelector('select[name="category"]');
-        const categoryDot = form.querySelector('.scheduled-edit-category-dot');
-
-        if (
-            !(startInput instanceof HTMLInputElement) ||
-            !(hoursInput instanceof HTMLInputElement) ||
-            !(minutesInput instanceof HTMLInputElement)
-        )
-            return;
-
-        // End time hint
-        const hintEl = form.querySelector('.edit-end-time-hint');
-        if (hintEl) {
-            const hintResult = computeEndTimePreview(
-                startInput.value,
-                hoursInput.value,
-                minutesInput.value
-            );
-            if (hintResult) {
-                hintEl.textContent = `\u25B8 ${hintResult}`;
-                hintEl.classList.remove('opacity-0');
-            }
-        }
-
-        // Overlap warning
-        const warningEl = form.querySelector('.edit-overlap-warning');
-        const saveBtn = form.querySelector('.btn-save-edit');
-        if (warningEl && saveBtn) {
-            const excludeTaskId = form.dataset?.taskId;
-            const overlapResult = computeOverlapPreview(
-                startInput.value,
-                hoursInput.value,
-                minutesInput.value,
-                scheduledTasks,
-                excludeTaskId
-            );
-            if (overlapResult && overlapResult.overlaps.length > 0) {
-                warningEl.textContent = formatOverlapWarning(overlapResult.overlaps);
-                saveBtn.innerHTML =
-                    '<i class="fa-solid fa-triangle-exclamation mr-2" aria-hidden="true"></i>Reschedule';
-                saveBtn.className = saveBtn.className
-                    .replace(/bg-teal-500\/30/g, 'bg-amber-500/30')
-                    .replace(/border-teal-400\/60/g, 'border-amber-400/60')
-                    .replace(/text-teal-200/g, 'text-amber-200')
-                    .replace(/hover:bg-teal-500\/40/g, 'hover:bg-amber-500/40');
-            }
-        }
-
-        syncCategoryColorDot(categorySelect, categoryDot);
+    taskListElement.querySelectorAll(editorSelector).forEach((form) => {
+        restoreDraft(form.dataset.taskId, form);
+        refreshScheduledEditPreview(form, scheduledTasks);
+        syncCategoryColorDot(
+            form.elements.category,
+            form.querySelector('.scheduled-edit-category-dot')
+        );
     });
 
     return updatedCallbacks;

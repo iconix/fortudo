@@ -1,5 +1,8 @@
 import {
     putActivity,
+    deleteTimerSourceTask,
+    getLoadedTaskRevision,
+    loadActivityById,
     loadActivities as loadActivitiesFromStorage,
     deleteActivity as deleteActivityFromStorage
 } from '../storage.js';
@@ -9,7 +12,12 @@ import {
     saveRunningActivityConfig,
     deleteRunningActivityConfig
 } from './running-activity-repository.js';
-import { getDayInterval, itemOverlapsInterval } from './insights-intervals.js';
+import {
+    hasDisplayedMinuteOverlap,
+    getDayInterval,
+    itemOverlapsInterval
+} from './insights-intervals.js';
+import { forgetConsumedBacklogTask } from '../tasks/manager.js';
 import { createActivityId } from '../entity-id.js';
 import { getCategoryReferenceFields } from '../taxonomy/taxonomy-selectors.js';
 import {
@@ -40,20 +48,6 @@ function normalizeActivity(activity) {
         sourceTaskId: null,
         ...activity
     };
-}
-
-function getDisplayedMinuteTime(value) {
-    const date = value instanceof Date ? value : new Date(value);
-    if (!isFinite(date.getTime())) {
-        return NaN;
-    }
-
-    date.setSeconds(0, 0);
-    return date.getTime();
-}
-
-function hasDisplayedMinuteOverlap(startValue, endValue) {
-    return getDisplayedMinuteTime(startValue) < getDisplayedMinuteTime(endValue);
 }
 
 function toSafeIsoDateTime(value, fallback = new Date().toISOString()) {
@@ -288,8 +282,36 @@ function buildActivityOverlapTruncationsForDate(selectedDate) {
         .slice()
         .sort((left, right) => new Date(left.startDateTime) - new Date(right.startDateTime));
 
-    const truncatedActivities = [];
-    const changes = [];
+    const truncations = new Map();
+    const proposals = new Map();
+
+    function proposeTruncation(activity, nextActivity, boundary, endDate, boundaryDetails) {
+        const exactNextDuration = getExactDurationMilliseconds(activity.startDateTime, boundary);
+        const truncatedActivity = normalizeActivity({
+            ...activity,
+            endDateTime: boundary.toISOString(),
+            duration: roundDurationMilliseconds(exactNextDuration)
+        });
+        const removedDurationMilliseconds = endDate.getTime() - boundary.getTime();
+        truncations.set(activity.id, truncatedActivity);
+        proposals.set(activity.id, {
+            activityId: activity.id,
+            description: activity.description || 'Untitled activity',
+            startDateTime: activity.startDateTime,
+            previousEndDateTime: activity.endDateTime,
+            nextEndDateTime: truncatedActivity.endDateTime,
+            previousDuration: activity.duration,
+            nextDuration: truncatedActivity.duration,
+            ...boundaryDetails,
+            overlappingActivityId: nextActivity.id,
+            overlappingActivityDescription: nextActivity.description || 'Untitled activity',
+            removedDurationMinutes: Math.round(
+                removedDurationMilliseconds / MILLISECONDS_PER_MINUTE
+            ),
+            isLargeAdjustment: removedDurationMilliseconds >= 30 * MILLISECONDS_PER_MINUTE,
+            isSubMinute: exactNextDuration > 0 && exactNextDuration < MILLISECONDS_PER_MINUTE
+        });
+    }
     let unresolvedOverlaps = [];
     const sameStartClusters = new Map();
 
@@ -343,11 +365,7 @@ function buildActivityOverlapTruncationsForDate(selectedDate) {
             continue;
         }
 
-        const displayedEnd = new Date(endDate.getTime());
-        displayedEnd.setSeconds(0, 0);
-        const displayedNextStart = new Date(nextStartDate.getTime());
-        displayedNextStart.setSeconds(0, 0);
-        if (displayedEnd <= displayedNextStart) {
+        if (!hasDisplayedMinuteOverlap(nextActivity.startDateTime, activity.endDateTime)) {
             continue;
         }
 
@@ -365,33 +383,7 @@ function buildActivityOverlapTruncationsForDate(selectedDate) {
             continue;
         }
 
-        const exactNextDuration = getExactDurationMilliseconds(
-            activity.startDateTime,
-            nextStartDate
-        );
-        const truncatedActivity = normalizeActivity({
-            ...activity,
-            endDateTime: nextStartDate.toISOString(),
-            duration: roundDurationMilliseconds(exactNextDuration)
-        });
-        const removedDurationMilliseconds = endDate.getTime() - nextStartDate.getTime();
-        truncatedActivities.push(truncatedActivity);
-        changes.push({
-            activityId: activity.id,
-            description: activity.description || 'Untitled activity',
-            startDateTime: activity.startDateTime,
-            previousEndDateTime: activity.endDateTime,
-            nextEndDateTime: truncatedActivity.endDateTime,
-            previousDuration: activity.duration,
-            nextDuration: truncatedActivity.duration,
-            overlappingActivityId: nextActivity.id,
-            overlappingActivityDescription: nextActivity.description || 'Untitled activity',
-            removedDurationMinutes: Math.round(
-                removedDurationMilliseconds / MILLISECONDS_PER_MINUTE
-            ),
-            isLargeAdjustment: removedDurationMilliseconds >= 30 * MILLISECONDS_PER_MINUTE,
-            isSubMinute: exactNextDuration > 0 && exactNextDuration < MILLISECONDS_PER_MINUTE
-        });
+        proposeTruncation(activity, nextActivity, nextStartDate, endDate);
     }
 
     const now = new Date();
@@ -431,55 +423,18 @@ function buildActivityOverlapTruncationsForDate(selectedDate) {
                     continue;
                 }
 
-                const existingChangeIndex = changes.findIndex(
-                    (change) => change.activityId === activity.id
-                );
-                const existingChange = changes[existingChangeIndex];
+                const existingChange = proposals.get(activity.id);
                 if (
-                    existingChange &&
-                    new Date(existingChange.nextEndDateTime) <= runningStartDate
+                    !existingChange ||
+                    new Date(existingChange.nextEndDateTime) > runningStartDate
                 ) {
-                    continue;
-                }
-
-                const exactNextDuration = getExactDurationMilliseconds(
-                    activity.startDateTime,
-                    runningStartDate
-                );
-                const truncatedActivity = normalizeActivity({
-                    ...activity,
-                    endDateTime: runningStartDate.toISOString(),
-                    duration: roundDurationMilliseconds(exactNextDuration)
-                });
-                const removedDurationMilliseconds = endDate.getTime() - runningStartDate.getTime();
-                const nextChange = {
-                    activityId: activity.id,
-                    description: activity.description || 'Untitled activity',
-                    startDateTime: activity.startDateTime,
-                    previousEndDateTime: activity.endDateTime,
-                    nextEndDateTime: truncatedActivity.endDateTime,
-                    previousDuration: activity.duration,
-                    nextDuration: truncatedActivity.duration,
-                    overlappingActivityId: timerReferenceCandidate.id,
-                    overlappingActivityDescription: timerReferenceCandidate.description,
-                    removedDurationMinutes: Math.round(
-                        removedDurationMilliseconds / MILLISECONDS_PER_MINUTE
-                    ),
-                    isLargeAdjustment: removedDurationMilliseconds >= 30 * MILLISECONDS_PER_MINUTE,
-                    isSubMinute:
-                        exactNextDuration > 0 && exactNextDuration < MILLISECONDS_PER_MINUTE,
-                    boundaryType: 'current-timer'
-                };
-
-                if (existingChangeIndex >= 0) {
-                    changes[existingChangeIndex] = nextChange;
-                    const existingTruncationIndex = truncatedActivities.findIndex(
-                        (candidate) => candidate.id === activity.id
+                    proposeTruncation(
+                        activity,
+                        timerReferenceCandidate,
+                        runningStartDate,
+                        endDate,
+                        { boundaryType: 'current-timer' }
                     );
-                    truncatedActivities[existingTruncationIndex] = truncatedActivity;
-                } else {
-                    changes.push(nextChange);
-                    truncatedActivities.push(truncatedActivity);
                 }
                 continue;
             }
@@ -502,6 +457,8 @@ function buildActivityOverlapTruncationsForDate(selectedDate) {
         }
     }
 
+    const changes = [...proposals.values()];
+    const truncatedActivities = [...truncations.values()];
     const proposedActivitiesById = new Map(
         [...selectedActivities, ...truncatedActivities].map((activity) => [activity.id, activity])
     );
@@ -734,6 +691,7 @@ export async function startTimer(timerInput = {}, storageOptions = {}) {
         ...getCategoryReferenceFields(timerInput),
         startDateTime: toSafeIsoDateTime(startDateTime),
         source,
+        ...(sourceTaskId ? { sourceTaskRevision: getLoadedTaskRevision(sourceTaskId) } : {}),
         sourceTaskId
     };
 
@@ -760,7 +718,10 @@ export async function startTimerReplacingCurrentAt(
     const safeTransitionDateTime = toSafeIsoDateTime(transitionDateTime);
 
     if (runningActivity) {
-        const stopResult = await stopTimerAt(safeTransitionDateTime, storageOptions);
+        const stopResult = await stopTimerAt(safeTransitionDateTime, {
+            ...storageOptions,
+            consumeSourceTask: true
+        });
         if (!stopResult?.success) {
             return stopResult;
         }
@@ -784,11 +745,10 @@ export async function startTimerReplacingCurrentAt(
     };
 }
 
-export async function stopTimer() {
-    return stopTimerAt(new Date().toISOString());
-}
-
-export async function stopTimerAt(endDateTime, storageOptions = {}) {
+export async function stopTimerAt(
+    endDateTime,
+    { consumeSourceTask = false, ...storageOptions } = {}
+) {
     if (timerStopInFlight) {
         return { success: false, reason: 'Timer stop is already in progress.' };
     }
@@ -798,31 +758,74 @@ export async function stopTimerAt(endDateTime, storageOptions = {}) {
     }
 
     timerStopInFlight = true;
-    const timerToStop = runningActivity;
+    let timerToStop = runningActivity;
     const safeEndDateTime = clampTimerEndDateTime(
         timerToStop.startDateTime,
         toSafeIsoDateTime(endDateTime)
     );
 
     try {
-        const activityResult = await addActivity(
-            {
+        const resumingCleanup = timerToStop.sourceCleanupPending;
+        const requestCleanup = consumeSourceTask && timerToStop.sourceTaskId;
+        if (!timerToStop.id || (requestCleanup && !timerToStop.sourceCleanupPending)) {
+            timerToStop = {
+                ...timerToStop,
                 id: timerToStop.id || createActivityId(),
-                description: timerToStop.description,
-                ...getCategoryReferenceFields(timerToStop),
-                startDateTime: timerToStop.startDateTime,
-                endDateTime: safeEndDateTime,
-                duration: calculateDurationMinutes(timerToStop.startDateTime, safeEndDateTime),
-                source: timerToStop.source || 'timer',
-                sourceTaskId: timerToStop.sourceTaskId || null
-            },
-            storageOptions
-        );
-
-        if (!activityResult?.success) {
-            return activityResult;
+                ...(requestCleanup ? { sourceCleanupPending: true } : {})
+            };
+            await saveRunningActivityConfig(timerToStop, storageOptions);
+            runningActivity = timerToStop;
+        }
+        let completed = getActivityById(timerToStop.id);
+        if (!completed && resumingCleanup) {
+            completed = await loadActivityById(timerToStop.id);
+        }
+        if (!completed) {
+            const result = await addActivity(
+                {
+                    id: timerToStop.id,
+                    description: timerToStop.description,
+                    ...getCategoryReferenceFields(timerToStop),
+                    startDateTime: timerToStop.startDateTime,
+                    endDateTime: safeEndDateTime,
+                    duration: calculateDurationMinutes(timerToStop.startDateTime, safeEndDateTime),
+                    source: timerToStop.source || 'timer',
+                    sourceTaskId: timerToStop.sourceTaskId || null
+                },
+                storageOptions
+            );
+            if (!result.success) return result;
+            completed = result.activity;
         }
 
+        if (
+            timerToStop.sourceCleanupPending &&
+            !timerToStop.keepSourceTask &&
+            completed.sourceTaskId
+        ) {
+            try {
+                const cleaned = await deleteTimerSourceTask(
+                    completed.sourceTaskId,
+                    timerToStop.sourceTaskRevision,
+                    storageOptions
+                );
+                if (!cleaned) {
+                    const keepTask = { ...timerToStop, keepSourceTask: true };
+                    await saveRunningActivityConfig(keepTask, storageOptions);
+                    runningActivity = keepTask;
+                    return {
+                        success: false,
+                        reason: 'Activity saved. Stop again to keep the backlog task and finish.'
+                    };
+                }
+            } catch {
+                return {
+                    success: false,
+                    reason: 'Activity saved. Stop the timer again to finish removing its backlog task.'
+                };
+            }
+            forgetConsumedBacklogTask(completed.sourceTaskId);
+        }
         if (storageOptions.allowDuringPreparation) {
             await deleteRunningActivityConfig(storageOptions);
         } else {
@@ -830,7 +833,7 @@ export async function stopTimerAt(endDateTime, storageOptions = {}) {
         }
         runningActivity = null;
 
-        return { success: true, activity: cloneActivity(activityResult.activity) };
+        return { success: true, activity: cloneActivity(completed) };
     } finally {
         timerStopInFlight = false;
     }
@@ -839,6 +842,17 @@ export async function stopTimerAt(endDateTime, storageOptions = {}) {
 export async function updateRunningActivity(updates = {}) {
     if (!runningActivity) {
         return { success: false, reason: 'No timer is currently running.' };
+    }
+
+    const timer = runningActivity;
+    const completed =
+        getActivityById(timer.id) ||
+        (timer.sourceCleanupPending && !timerStopInFlight && (await loadActivityById(timer.id)));
+    if (completed || timerStopInFlight || runningActivity !== timer) {
+        return {
+            success: false,
+            reason: 'Finish stopping the timer, then edit the saved activity.'
+        };
     }
 
     const nextDescription =
@@ -852,6 +866,7 @@ export async function updateRunningActivity(updates = {}) {
     }
 
     const nextRunningActivity = {
+        ...runningActivity,
         id: runningActivity.id || null,
         description: nextDescription,
         ...getCategoryReferenceFields(

@@ -56,3 +56,52 @@ export function restoreEditTriggerFocus(trigger) {
         trigger?.focus();
     }
 }
+
+const DRAFT_FIELDS = 'input[name]:not([type="hidden"]), select[name]';
+
+/** Snapshot editable controls, including disabled custom colors and unchecked radio groups. */
+export function captureFormValues(form) {
+    const fields = form.querySelectorAll(DRAFT_FIELDS);
+    const values = new Map();
+    for (const field of fields) {
+        if (field.type !== 'radio' || field.checked) values.set(field.name, field.value);
+    }
+    return values;
+}
+
+/** Restore the named controls after their form is rendered again. */
+export function restoreFormValues(form, values, { keepMissingSelectDefault = false } = {}) {
+    for (const field of form.querySelectorAll(DRAFT_FIELDS)) {
+        const value = values.get(field.name);
+        if (field.type === 'radio') {
+            field.checked = field.value === value;
+        } else if (values.has(field.name)) {
+            if (
+                keepMissingSelectDefault &&
+                field.options &&
+                !Array.from(field.options).some((option) => option.value === value)
+            ) {
+                continue;
+            }
+            field.value = value;
+        }
+    }
+}
+
+/** Snapshot open editors by task before moving or replacing any cards in the list. */
+export function captureTaskDrafts(root, selector) {
+    const drafts = new Map();
+    for (const form of root.querySelectorAll(selector)) {
+        const id = form.closest('[data-task-id]').dataset.taskId;
+        drafts.set(id, {
+            values: captureFormValues(form),
+            interaction: captureFormInteractionState(form)
+        });
+    }
+    return (id, form) => {
+        const draft = drafts.get(id);
+        if (!draft) return;
+        restoreFormValues(form, draft.values);
+        restoreFormInteractionState(form, draft.interaction);
+    };
+}
