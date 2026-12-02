@@ -4,8 +4,9 @@ from playwright.sync_api import expect, sync_playwright
 from tests.e2e.helpers import activities_config, launch_e2e_page, seed_and_enter_room
 
 
+@pytest.mark.parametrize("midnights_crossed", [1, 2, 4])
 @pytest.mark.parametrize("interrupt", [False, True], ids=["saved", "interrupted"])
-def test_queued_timer_edit_at_midnight(app_server, interrupt):
+def test_queued_timer_edit_at_midnight(app_server, interrupt, midnights_crossed):
     with sync_playwright() as p:
         browser, context, page = launch_e2e_page(p, context_options={"timezone_id": "UTC"})
         try:
@@ -50,7 +51,7 @@ def test_queued_timer_edit_at_midnight(app_server, interrupt):
             start = page.locator("#timer-start-time")
             start.fill("23:15")
             start.press("Tab")
-            page.clock.fast_forward(11_000)
+            page.clock.fast_forward((midnights_crossed - 1) * 86_400_000 + 11_000)
             page.clock.resume()
             page.evaluate("window.releaseWrite()")
             if interrupt:
@@ -67,7 +68,12 @@ def test_queued_timer_edit_at_midnight(app_server, interrupt):
                             rows.filter(row => row.doc.docType === 'activity').length];
                 }""")
                 assert stored == ["Original", "2026-12-01T23:00:00.000Z", 0]
-                return
+                page.locator("#ok-custom-alert-modal").click()
+                desc.fill("Corrected")
+                desc.press("Tab")
+                start.fill("23:15")
+                start.press("Tab")
+                page.locator("#timer-stop-btn").click()
             page.wait_for_function("""async () => {
                 const { getRunningActivity } = await import('/js/activities/manager.js');
                 return !getRunningActivity();

@@ -37,6 +37,13 @@ export function extractTimeFromDateTime(dateObj) {
     return dateObj.toTimeString().substring(0, 5);
 }
 
+/** Returns midnight at the end of the supplied local calendar day. */
+export function getNextLocalMidnight(dateTime) {
+    const midnight = new Date(dateTime);
+    midnight.setHours(24, 0, 0, 0);
+    return midnight;
+}
+
 /**
  * Extract date portion from DateTime string
  * @param {Date} dateObj - Date object
