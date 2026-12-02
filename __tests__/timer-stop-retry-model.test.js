@@ -6,7 +6,8 @@ import {
     loadActivitiesState,
     loadRunningActivity,
     resetActivityState,
-    stopTimerAt
+    stopTimerAt,
+    updateRunningActivity
 } from '../public/js/activities/manager.js';
 import { destroyStorage, getDb, initStorage, putConfig } from '../public/js/storage.js';
 import { RUNNING_ACTIVITY_CONFIG_ID } from '../public/js/activities/running-activity-repository.js';
@@ -90,3 +91,89 @@ test.each(cases)(
         expect(concurrent).toMatchObject({ status: 'fulfilled', value: { success: false } });
     }
 );
+
+test('Stop saves the description being committed by the running editor', async () => {
+    await initStorage('timer-edit-then-stop', { adapter: 'memory' });
+    await putConfig({
+        id: RUNNING_ACTIVITY_CONFIG_ID,
+        activityId: 'activity-current',
+        description: 'Original',
+        startDateTime: start
+    });
+    await loadRunningActivity();
+
+    const [edit, stop] = await Promise.all([
+        updateRunningActivity({ description: 'Corrected' }),
+        stopTimerAt(end)
+    ]);
+    expect(edit.success).toBe(true);
+    expect(stop.success).toBe(true);
+    expect(getRunningActivity()).toBeNull();
+    resetActivityState();
+    await loadActivitiesState();
+    await loadRunningActivity();
+    expect(getRunningActivity()).toBeNull();
+    expect(getActivityState().map((a) => [a.id, a.description, a.endDateTime])).toEqual([
+        ['activity-current', 'Corrected', end]
+    ]);
+});
+
+test('an interrupted edit leaves Stop retryable without committing a stale draft', async () => {
+    await initStorage('timer-edit-retry', { adapter: 'memory' });
+    await putConfig({
+        id: RUNNING_ACTIVITY_CONFIG_ID,
+        activityId: 'activity-current',
+        description: 'Original',
+        startDateTime: start
+    });
+    await loadRunningActivity();
+    jest.spyOn(getDb(), 'put').mockRejectedValueOnce(new Error('Edit interrupted'));
+    const outcomes = await Promise.allSettled([
+        updateRunningActivity({ description: 'Corrected' }),
+        stopTimerAt(end)
+    ]);
+    expect(outcomes.map((outcome) => outcome.status)).toEqual(['rejected', 'rejected']);
+    expect(getActivityState()).toHaveLength(0);
+    expect(getRunningActivity()?.description).toBe('Original');
+
+    await updateRunningActivity({ description: 'Corrected' });
+    expect((await stopTimerAt(end)).activity.description).toBe('Corrected');
+});
+
+test('in-flight edit and stop survive refreshing the same timer', async () => {
+    await initStorage('refresh-edit-stop', { adapter: 'memory' });
+    await putConfig({
+        id: RUNNING_ACTIVITY_CONFIG_ID,
+        activityId: 'activity-current',
+        description: 'Original',
+        startDateTime: start
+    });
+    await loadRunningActivity();
+    const db = getDb();
+    const put = db.put.bind(db);
+    let release, ready;
+    const entered = new Promise((resolve) => {
+        ready = resolve;
+    });
+    jest.spyOn(db, 'put').mockImplementationOnce(async (doc, ...args) => {
+        await new Promise((resolve) => {
+            release = resolve;
+            ready();
+        });
+        return put(doc, ...args);
+    });
+    const editing = updateRunningActivity({ description: 'Corrected' });
+    await entered;
+    await loadRunningActivity();
+    const stopping = stopTimerAt(end);
+    release();
+    const results = await Promise.all([editing, stopping]);
+    expect(results.map((result) => result.success)).toEqual([true, true]);
+    resetActivityState();
+    await loadActivitiesState();
+    await loadRunningActivity();
+    expect(getRunningActivity()).toBeNull();
+    expect(getActivityState()).toMatchObject([
+        { id: 'activity-current', description: 'Corrected', endDateTime: end }
+    ]);
+});
