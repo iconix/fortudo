@@ -194,7 +194,8 @@ export async function handleDoNowTask(taskId, _taskIndex) {
 
         const confirmedResult = await confirmUpdateTaskAndReschedule({
             taskIndex: result.taskIndex,
-            updatedTaskObject: result.updatedTaskObject
+            updatedTaskObject: result.updatedTaskObject,
+            review: result.review
         });
         if (confirmedResult.success) {
             onTaskEdited({ task: confirmedResult.task });
@@ -243,7 +244,7 @@ export async function handleSaveTaskEdit(taskId, formElement, _taskIndex) {
     const finalResult = await handleRescheduleConfirmation(
         updateResult,
         confirmUpdateTaskAndReschedule,
-        () => cancelEdit(originalIndex),
+        () => cancelEdit(getTaskIndex(taskId)),
         { matchesReviewedOverlap }
     );
     if (finalResult?.success) {

@@ -121,12 +121,13 @@ export async function handleConfirmScheduleTask(
     const result = await scheduleUnscheduledTask(taskId, startTime, duration);
     if (result.requiresConfirmation) {
         const userConfirmed =
-            matchesReviewedOverlap?.(result.proposedTask) ||
+            matchesReviewedOverlap?.(result.proposedTask, result.review) ||
             (await askConfirmation(result.reason, undefined, 'indigo'));
         if (userConfirmed && result.context) {
             const confirmResult = await confirmScheduleUnscheduledTask(
                 result.context.unscheduledTaskId,
-                result.context.scheduledTaskData
+                result.context.scheduledTaskData,
+                result.review
             );
             if (confirmResult.success) {
                 onTaskScheduled({ task: confirmResult.task });

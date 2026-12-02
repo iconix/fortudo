@@ -10,6 +10,7 @@ import {
     convertTo12HourTime
 } from '../utils.js';
 import { putTasks, deleteTasks, loadTasks } from '../storage.js';
+import { scheduleSnapshot } from './schedule-snapshot.js';
 import { createTaskId } from '../entity-id.js';
 import { getCategoryReferenceFields } from '../taxonomy/taxonomy-selectors.js';
 
@@ -614,13 +615,32 @@ export function getSuggestedStartTime() {
         return latestTaskEndTime || currentTimeRounded;
     }
 }
-const createOverlapConfirmation = (operation, data, reason) => ({
-    success: false,
-    requiresConfirmation: true,
-    confirmationType: `RESCHEDULE_${operation}`,
-    ...data,
-    reason
-});
+function createOverlapConfirmation(operation, data, reason) {
+    const targetId = data.updatedTaskObject?.id ?? data.proposedTask?.id;
+    const review = {
+        schedule: scheduleSnapshot(tasks),
+        targetId,
+        target: JSON.stringify(getTaskById(targetId))
+    };
+    return {
+        success: false,
+        requiresConfirmation: true,
+        confirmationType: `RESCHEDULE_${operation}`,
+        ...data,
+        reason,
+        review
+    };
+}
+
+function checkScheduleReview(review) {
+    if (
+        review &&
+        (scheduleSnapshot(tasks) !== review.schedule ||
+            JSON.stringify(getTaskById(review.targetId)) !== review.target)
+    ) {
+        return { success: false, reason: 'The schedule changed. Review it and submit again.' };
+    }
+}
 const createSuccessfulTaskResult = (task, extra = {}) => ({
     success: true,
     task,
@@ -631,7 +651,9 @@ const createSuccessfulTaskResult = (task, extra = {}) => ({
 // ============================================================================
 // CORE TASK OPERATIONS
 // ============================================================================
-export async function addTask(taskData, isResubmissionAfterShiftConfirm = false) {
+export async function addTask(taskData, isResubmissionAfterShiftConfirm = false, review) {
+    const changed = checkScheduleReview(review);
+    if (changed) return changed;
     const validation = isValidTaskData(
         taskData.description,
         taskData.taskType,
@@ -825,6 +847,8 @@ async function saveAddedTask(task, confirmed = false) {
 }
 
 export async function confirmAddTaskAndReschedule(confirmedPayload) {
+    const changed = checkScheduleReview(confirmedPayload.review);
+    if (changed) return changed;
     const taskToAdd =
         confirmedPayload.proposedTask ??
         confirmedPayload.task ??
@@ -995,9 +1019,12 @@ export async function updateUnscheduledTask(taskId, newData) {
 }
 
 export async function confirmUpdateTaskAndReschedule(confirmedPayload) {
-    const { taskIndex: index, updatedTaskObject } = confirmedPayload;
+    const changed = checkScheduleReview(confirmedPayload.review);
+    if (changed) return changed;
+    const { updatedTaskObject } = confirmedPayload;
+    const index = getTaskIndex(updatedTaskObject?.id);
 
-    if (index === undefined || index < 0 || index >= tasks.length || !updatedTaskObject) {
+    if (index < 0 || !updatedTaskObject) {
         logger.error('confirmUpdateTaskAndReschedule: Invalid payload.', confirmedPayload);
         return { success: false, reason: 'Invalid data for update confirmation.' };
     }
@@ -1321,7 +1348,9 @@ export function scheduleUnscheduledTask(taskId, startTime, duration) {
     return placeUnscheduledTask(taskId, startTime, duration, false);
 }
 
-export async function confirmScheduleUnscheduledTask(taskId, scheduledTaskData) {
+export async function confirmScheduleUnscheduledTask(taskId, scheduledTaskData, review) {
+    const changed = checkScheduleReview(review);
+    if (changed) return changed;
     return placeUnscheduledTask(
         taskId,
         scheduledTaskData?.startTime,

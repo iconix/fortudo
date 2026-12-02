@@ -447,7 +447,7 @@ function handleScheduledTaskListSubmit(event) {
 
 function handleScheduledTaskListInput(event) {
     const form = event.target.closest('form[id^="edit-task-"]');
-    if (form) refreshScheduledEditPreview(form, getTodaysScheduledTasks());
+    if (form) refreshScheduledEditPreview(form, getTaskState());
 }
 
 // --- Event Listener Initialization ---
@@ -477,7 +477,8 @@ export function renderTasks(tasksToRender, eventCallbacks) {
         tasksToRender,
         callbacks,
         initializeScheduledTaskListEventListeners,
-        globalScheduledTaskCallbacks
+        globalScheduledTaskCallbacks,
+        getTaskState
     );
 }
 

@@ -115,7 +115,11 @@ export async function handleAddTaskProcess(formElement, initialTaskData, options
     ) {
         const userConfirmedShift = await askConfirmation(operationResult.reason, undefined, theme);
         if (userConfirmedShift && operationResult.context?.resubmissionTaskData) {
-            operationResult = await addTask(operationResult.context.resubmissionTaskData, true);
+            operationResult = await addTask(
+                operationResult.context.resubmissionTaskData,
+                true,
+                operationResult.review
+            );
         } else {
             showAlert(
                 'Task not added as the proposed shift due to a locked task was declined.',
@@ -132,11 +136,12 @@ export async function handleAddTaskProcess(formElement, initialTaskData, options
         operationResult.confirmationType === 'RESCHEDULE_OVERLAPS_UNLOCKED_OTHERS'
     ) {
         const userConfirmedReschedule =
-            matchesReviewedOverlap?.(operationResult.proposedTask) ||
+            matchesReviewedOverlap?.(operationResult.proposedTask, operationResult.review) ||
             (await askConfirmation(operationResult.reason, undefined, theme));
         if (userConfirmedReschedule && operationResult.proposedTask) {
             operationResult = await confirmAddTaskAndReschedule({
-                proposedTask: operationResult.proposedTask
+                proposedTask: operationResult.proposedTask,
+                review: operationResult.review
             });
         } else {
             showAlert('Task not added as rescheduling of other tasks was declined.', theme);

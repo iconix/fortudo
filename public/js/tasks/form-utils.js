@@ -9,6 +9,7 @@ import {
     convertTo12HourTime
 } from '../utils.js';
 import { showAlert } from '../modal-manager.js';
+import { scheduleSnapshot } from './schedule-snapshot.js';
 import { checkOverlap } from '../reschedule-engine.js';
 import { getSelectableCategoryOptions } from '../taxonomy/taxonomy-selectors.js';
 import {
@@ -414,17 +415,25 @@ export function getReviewedOverlap(warning) {
     return warning?.textContent.trim() ? reviewedWarnings.get(warning) : undefined;
 }
 
-function scheduleSnapshot(tasks) {
-    return JSON.stringify(
-        tasks.map(({ id, description, startDateTime, endDateTime, locked, status }) => [
-            id,
-            description,
-            startDateTime,
-            endDateTime,
-            locked,
-            status
-        ])
-    );
+export function renderOverlapWarning(warning, startTime, hours, minutes, tasks, excludeTaskId) {
+    const preview = computeOverlapPreview(startTime, hours, minutes, tasks, excludeTaskId);
+    const message = formatOverlapWarning(preview?.overlaps);
+    if (message) {
+        const snapshot = scheduleSnapshot(tasks);
+        const start = timeToDateTime(startTime);
+        const duration = (Number(hours) || 0) * 60 + (Number(minutes) || 0);
+        reviewedWarnings.set(
+            warning,
+            (proposed, review) =>
+                proposed?.startDateTime === start &&
+                proposed.duration === duration &&
+                review?.schedule === snapshot
+        );
+    } else {
+        reviewedWarnings.delete(warning);
+    }
+    if (warning.textContent !== message) warning.textContent = message;
+    return message;
 }
 
 /**
@@ -471,28 +480,16 @@ export function setupOverlapWarning(
             return;
         }
 
-        const scheduledTasks = getScheduledTasks();
-        const result = computeOverlapPreview(
-            startTimeInput.value,
-            hoursInput.value,
-            minutesInput.value,
-            scheduledTasks,
-            excludeTaskId
-        );
-
-        if (result && result.overlaps.length > 0) {
-            const snapshot = scheduleSnapshot(scheduledTasks);
-            const start = timeToDateTime(startTimeInput.value);
-            const duration =
-                (Number(hoursInput.value) || 0) * 60 + (Number(minutesInput.value) || 0);
-            reviewedWarnings.set(
+        if (
+            renderOverlapWarning(
                 warningElement,
-                (proposed) =>
-                    proposed?.startDateTime === start &&
-                    proposed.duration === duration &&
-                    scheduleSnapshot(getScheduledTasks()) === snapshot
-            );
-            warningElement.textContent = formatOverlapWarning(result.overlaps);
+                startTimeInput.value,
+                hoursInput.value,
+                minutesInput.value,
+                getScheduledTasks(),
+                excludeTaskId
+            )
+        ) {
             buttonElement.innerHTML = overlapButtonHTML;
             buttonElement.className = overlapButtonClasses;
         } else {
