@@ -2398,51 +2398,41 @@ describe('Task Management Functions (task-manager.js)', () => {
     });
 
     describe('Performance Characteristics', () => {
-        test('should handle large numbers of tasks efficiently', async () => {
-            const startTime = performance.now();
-
-            // Create 100 tasks
-            const tasks = [];
-            for (let i = 0; i < 100; i++) {
-                const hour = 9 + Math.floor(i / 10);
-                const minute = (i % 10) * 6; // 0, 6, 12, 18, 24, 30, 36, 42, 48, 54
-                const timeStr = `${hour.toString().padStart(2, '0')}:${minute.toString().padStart(2, '0')}`;
-
-                tasks.push(
-                    createTaskWithDateTime({
-                        description: `Task ${i}`,
-                        startTime: timeStr,
-                        duration: 30,
-                        status: 'incomplete',
-                        editing: false,
-                        confirmingDelete: false
-                    })
-                );
-            }
-
-            updateTaskState(tasks);
-
-            // Perform multiple operations that would trigger sorting and overlap detection
-            for (let i = 0; i < 10; i++) {
-                getTaskState(); // Should use cached sorting
-
-                // Test overlap detection
-                const testTask = createTaskWithDateTime({
-                    description: 'Test',
-                    startTime: '10:00',
-                    duration: 30,
-                    status: 'incomplete',
-                    editing: false,
-                    confirmingDelete: false
+        test('reuses the sorted schedule across reads and refreshes it after a change', () => {
+            const day = new Date(2026, 0, 15, 12);
+            const tasks = Array.from({ length: 100 }, (_, i) => {
+                const hour = String(9 + Math.floor(i / 10)).padStart(2, '0');
+                const minute = String((i % 10) * 6).padStart(2, '0');
+                return createTaskWithDateTime({
+                    id: `task-${i}`,
+                    description: `Task ${i}`,
+                    date: '2026-01-15',
+                    startTime: `${hour}:${minute}`,
+                    duration: 30
                 });
-                checkOverlap(testTask, getTaskState());
+            });
+            updateTaskState([...tasks].reverse());
+            expect(getTodaysScheduledTasks(day)).toEqual(tasks);
+
+            const sort = jest.spyOn(Array.prototype, 'sort');
+            let reads;
+            let sorts;
+            try {
+                reads = Array.from({ length: 10 }, () => getTodaysScheduledTasks(day));
+                sorts = sort.mock.contexts.filter((items) =>
+                    items.some((item) => item?.id === 'task-0')
+                ).length;
+            } finally {
+                sort.mockRestore();
             }
+            expect(sorts).toBe(0);
+            for (const schedule of reads) expect(schedule).toEqual(tasks);
 
-            const endTime = performance.now();
-            const duration = endTime - startTime;
+            const probe = { ...tasks[10], id: 'probe' };
+            expect(checkOverlap(probe, reads[0])).toEqual(tasks.slice(6, 15));
 
-            // Should complete in reasonable time (less than 100ms for 100 tasks)
-            expect(duration).toBeLessThan(100);
+            updateTaskState([tasks[20], tasks[10]]);
+            expect(getTodaysScheduledTasks(day)).toEqual([tasks[10], tasks[20]]);
         });
     });
 
