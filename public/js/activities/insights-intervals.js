@@ -174,3 +174,13 @@ export function getLastLocalDaysDateRange(today = new Date(), days) {
 function isPointWithinInterval(point, visibleInterval) {
     return point >= visibleInterval.start && point < visibleInterval.end;
 }
+
+/** Compare wall-clock minutes without changing the timestamps used for a repair. */
+export function hasDisplayedMinuteOverlap(start, end) {
+    return new Date(start).setSeconds(0, 0) < new Date(end).setSeconds(0, 0);
+}
+
+/** Only saved, completed activities contribute to the historical views. */
+export function isCompletedActivity(item) {
+    return item.docType === 'activity' && Boolean(item.endDateTime);
+}

@@ -162,3 +162,29 @@ describe('Storage scoping', () => {
         await expect(db.get('bulk-with-doctype')).resolves.toHaveProperty('docType', 'task');
     });
 });
+
+test('task writes and deletes preserve foreign winners across batch order and cache state', async () => {
+    for (const foreignType of ['activity', 'config']) {
+        for (const warm of [false, true]) {
+            for (const foreignFirst of [false, true]) {
+                await initStorage(uniqueRoomCode(), { adapter: 'memory' });
+                const db = getDb();
+                await db.put({ _id: 'foreign', docType: foreignType, description: 'Keep me' });
+                const original = await db.get('foreign');
+                if (warm) await loadTasks();
+                const records = ['task', 'foreign'].map((id) => ({
+                    id,
+                    type: 'unscheduled',
+                    description: id
+                }));
+                if (foreignFirst) records.reverse();
+                await expect(putTasks(records)).rejects.toThrow();
+                expect(await db.get('foreign')).toEqual(original);
+                await deleteTasks(records.map((row) => row.id));
+                expect(await db.get('foreign')).toEqual(original);
+                await expect(db.get('task')).rejects.toMatchObject({ status: 404 });
+                await destroyStorage();
+            }
+        }
+    }
+});

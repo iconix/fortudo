@@ -17,9 +17,7 @@ import { getCategoryReferenceFields } from '../taxonomy/taxonomy-selectors.js';
 import {
     checkOverlap,
     checkAndAdjustForLockedTasks,
-    calculateReschedulePlan,
-    validateReschedulePlan,
-    generateLockedConflictMessage,
+    validateAndGetReschedulePlan,
     executeReschedule,
     findAdjustableTask,
     findOverlappingCompletedTask
@@ -129,20 +127,6 @@ export function setTaskInlineEditing(taskId, isEditing) {
     });
 }
 
-/**
- * Reset all inline editing flags on all tasks
- * @returns {boolean} Whether any flags were changed
- */
-export function resetAllInlineEditingFlags() {
-    let changed = false;
-    tasks.forEach((t) => {
-        if (t.isEditingInline) {
-            t.isEditingInline = false;
-            changed = true;
-        }
-    });
-    return changed;
-}
 function replaceTaskState(newTasks, { markDurable = false } = {}) {
     tasks = (newTasks || []).map((task) => ({ ...task }));
     if (tasks.length === 0) {
@@ -489,20 +473,19 @@ const reorganizeTaskArray = () => {
     tasks = [...scheduled, ...unscheduled];
 };
 
-/**
- * Validates a reschedule plan and returns error info if it would create locked conflicts
- * @param {ScheduledTask} taskObject - The task being scheduled/updated
- * @param {ScheduledTask[]} otherTasks - Other scheduled tasks to check against
- * @returns {{valid: boolean, error?: string}} Validation result
- */
-const validateScheduledTaskReschedule = (taskObject, otherTasks) => {
-    const plan = calculateReschedulePlan(taskObject, otherTasks);
-    const validationResult = validateReschedulePlan(plan);
-    if (!validationResult.success) {
-        return { valid: false, error: generateLockedConflictMessage(taskObject, validationResult) };
-    }
-    return { valid: true };
-};
+function lockedConflict(task, others) {
+    const { error } = validateAndGetReschedulePlan(task, others);
+    return error ? { success: false, reason: error } : null;
+}
+
+function overlapsUnlocked(task, others) {
+    return (
+        checkOverlap(
+            task,
+            others.filter((other) => !other.locked && other.id !== task.id)
+        ).length > 0
+    );
+}
 
 /**
  * Performs reschedule for a task and reorganizes the task array
@@ -532,17 +515,6 @@ export function resetAllConfirmingDeleteFlags() {
     });
     return c;
 }
-export function resetAllEditingFlags() {
-    let c = false;
-    tasks.forEach((t) => {
-        if (t.editing) {
-            t.editing = false;
-            c = true;
-        }
-    });
-    return c;
-}
-
 // ============================================================================
 // RESCHEDULING
 // ============================================================================
@@ -660,12 +632,6 @@ const createSuccessfulTaskResult = (task, extra = {}) => ({
 // CORE TASK OPERATIONS
 // ============================================================================
 export async function addTask(taskData, isResubmissionAfterShiftConfirm = false) {
-    logger.debug(
-        'addTask called with taskData:',
-        taskData,
-        'isResubmission:',
-        isResubmissionAfterShiftConfirm
-    );
     const validation = isValidTaskData(
         taskData.description,
         taskData.taskType,
@@ -675,211 +641,190 @@ export async function addTask(taskData, isResubmissionAfterShiftConfirm = false)
     );
     if (!validation.isValid) return { success: false, reason: validation.reason };
 
-    const taskObject = createTaskObject(taskData); // This is the task based on current input (could be original or adjusted)
+    const taskObject = createTaskObject(taskData);
+    if (taskObject.type !== 'scheduled') return saveAddedTask(taskObject);
 
-    if (taskObject.type === 'scheduled') {
-        const allCurrentScheduledTasks = getSortedScheduledTasks();
-
-        if (!isResubmissionAfterShiftConfirm) {
-            // Verify taskObject is a valid scheduled task
-            if (!isScheduledTask(taskObject)) {
-                logger.error('addTask: Invalid scheduled task object.', taskObject);
-                return { success: false, reason: 'Internal error: Invalid scheduled task data.' };
-            }
-
-            const originalRequestedTimeTask = { ...taskObject };
-            const taskAfterLockedCheck = checkAndAdjustForLockedTasks(
-                originalRequestedTimeTask,
-                allCurrentScheduledTasks
-            );
-
-            // Verify the result is also a valid scheduled task
-            if (!isScheduledTask(taskAfterLockedCheck)) {
-                logger.error('addTask: Invalid result from locked check.', taskAfterLockedCheck);
-                return {
-                    success: false,
-                    reason: 'Internal error: Invalid task data after locked check.'
-                };
-            }
-
-            const wasShiftedByLocked =
-                taskAfterLockedCheck.startDateTime !== originalRequestedTimeTask.startDateTime;
-
-            if (wasShiftedByLocked) {
-                logger.info('addTask: Task needs shift due to locked tasks.', {
-                    originalStart: originalRequestedTimeTask.startDateTime,
-                    newStart: taskAfterLockedCheck.startDateTime
-                });
-
-                return createOverlapConfirmation(
-                    'NEEDS_SHIFT_DUE_TO_LOCKED',
-                    {
-                        proposedTask: taskAfterLockedCheck,
-                        context: {
-                            resubmissionTaskData: {
-                                ...taskData,
-                                id: taskAfterLockedCheck.id,
-                                startTime: extractTimeFromDateTime(
-                                    new Date(taskAfterLockedCheck.startDateTime)
-                                ),
-                                duration: taskAfterLockedCheck.duration
-                            }
-                        }
-                    },
-                    `The task "${originalRequestedTimeTask.description}" would overlap a locked task if scheduled at ${extractTimeFromDateTime(
-                        new Date(originalRequestedTimeTask.startDateTime)
-                    )}, as requested. Schedule it at ${extractTimeFromDateTime(
-                        new Date(taskAfterLockedCheck.startDateTime)
-                    )} instead?`
-                );
-            }
-        }
-
-        // Check for adjustable task (incomplete task that started before new task)
-        // Only offer when new task starts at/before current time (not scheduling future)
-        // Note: Locked tasks ARE adjustable - lock protects start time, not end time
-        if (!taskData._skipAdjustCheck) {
-            const now = new Date();
-            const newTaskStart = new Date(taskObject.startDateTime);
-            const isAddingForNowOrPast = newTaskStart <= now;
-
-            if (isAddingForNowOrPast) {
-                const adjustableTask = findAdjustableTask(
-                    taskObject.startDateTime,
-                    allCurrentScheduledTasks
-                );
-
-                if (adjustableTask) {
-                    const newEndTime = taskObject.startDateTime;
-                    const newEndTime12 = convertTo12HourTime(
-                        extractTimeFromDateTime(new Date(newEndTime))
-                    );
-                    const taskStart12 = convertTo12HourTime(
-                        extractTimeFromDateTime(new Date(adjustableTask.startDateTime))
-                    );
-                    const taskEnd12 = convertTo12HourTime(
-                        extractTimeFromDateTime(new Date(adjustableTask.endDateTime))
-                    );
-
-                    // Determine if this is a truncate or extend operation
-                    const isExtend = new Date(newEndTime) > new Date(adjustableTask.endDateTime);
-
-                    return {
-                        success: false,
-                        requiresConfirmation: true,
-                        confirmationType: 'ADJUST_RUNNING_TASK',
-                        adjustableTask,
-                        newEndTime,
-                        isExtend,
-                        taskObjectToAdd: taskObject,
-                        reason: `"${adjustableTask.description}" is scheduled ${taskStart12} - ${taskEnd12}. ${isExtend ? `Extend it to ${newEndTime12} and mark complete, then start "${taskObject.description}"?` : `Complete it at ${newEndTime12} and start "${taskObject.description}"?`}`
-                    };
-                }
-            }
-        }
-
-        // Verify taskObject is still a valid scheduled task after potential resubmission
+    const allCurrentScheduledTasks = getSortedScheduledTasks();
+    if (!isResubmissionAfterShiftConfirm) {
+        // Verify taskObject is a valid scheduled task
         if (!isScheduledTask(taskObject)) {
-            logger.error('addTask: Invalid scheduled task after resubmission.', taskObject);
+            logger.error('addTask: Invalid scheduled task object.', taskObject);
+            return { success: false, reason: 'Internal error: Invalid scheduled task data.' };
+        }
+
+        const originalRequestedTimeTask = { ...taskObject };
+        const taskAfterLockedCheck = checkAndAdjustForLockedTasks(
+            originalRequestedTimeTask,
+            allCurrentScheduledTasks
+        );
+
+        // Verify the result is also a valid scheduled task
+        if (!isScheduledTask(taskAfterLockedCheck)) {
+            logger.error('addTask: Invalid result from locked check.', taskAfterLockedCheck);
             return {
                 success: false,
-                reason: 'Internal error: Invalid task data after resubmission.'
+                reason: 'Internal error: Invalid task data after locked check.'
             };
         }
 
-        // Check for overlapping completed tasks - offer to truncate instead of illegal overlap
-        if (!taskData._skipCompletedCheck) {
-            const overlappingCompletedTask = findOverlappingCompletedTask(
-                taskObject,
+        const wasShiftedByLocked =
+            taskAfterLockedCheck.startDateTime !== originalRequestedTimeTask.startDateTime;
+
+        if (wasShiftedByLocked) {
+            logger.info('addTask: Task needs shift due to locked tasks.', {
+                originalStart: originalRequestedTimeTask.startDateTime,
+                newStart: taskAfterLockedCheck.startDateTime
+            });
+
+            return createOverlapConfirmation(
+                'NEEDS_SHIFT_DUE_TO_LOCKED',
+                {
+                    proposedTask: taskAfterLockedCheck,
+                    context: {
+                        resubmissionTaskData: {
+                            ...taskData,
+                            id: taskAfterLockedCheck.id,
+                            startTime: extractTimeFromDateTime(
+                                new Date(taskAfterLockedCheck.startDateTime)
+                            ),
+                            duration: taskAfterLockedCheck.duration
+                        }
+                    }
+                },
+                `The task "${originalRequestedTimeTask.description}" would overlap a locked task if scheduled at ${extractTimeFromDateTime(
+                    new Date(originalRequestedTimeTask.startDateTime)
+                )}, as requested. Schedule it at ${extractTimeFromDateTime(
+                    new Date(taskAfterLockedCheck.startDateTime)
+                )} instead?`
+            );
+        }
+    }
+
+    // Check for adjustable task (incomplete task that started before new task)
+    // Only offer when new task starts at/before current time (not scheduling future)
+    // Note: Locked tasks ARE adjustable - lock protects start time, not end time
+    if (!taskData._skipAdjustCheck) {
+        const now = new Date();
+        const newTaskStart = new Date(taskObject.startDateTime);
+        const isAddingForNowOrPast = newTaskStart <= now;
+
+        if (isAddingForNowOrPast) {
+            const adjustableTask = findAdjustableTask(
+                taskObject.startDateTime,
                 allCurrentScheduledTasks
             );
 
-            if (overlappingCompletedTask) {
+            if (adjustableTask) {
                 const newEndTime = taskObject.startDateTime;
                 const newEndTime12 = convertTo12HourTime(
                     extractTimeFromDateTime(new Date(newEndTime))
                 );
                 const taskStart12 = convertTo12HourTime(
-                    extractTimeFromDateTime(new Date(overlappingCompletedTask.startDateTime))
+                    extractTimeFromDateTime(new Date(adjustableTask.startDateTime))
                 );
                 const taskEnd12 = convertTo12HourTime(
-                    extractTimeFromDateTime(new Date(overlappingCompletedTask.endDateTime))
+                    extractTimeFromDateTime(new Date(adjustableTask.endDateTime))
                 );
 
-                logger.info('addTask: Task overlaps a completed task.', {
-                    completedTask: overlappingCompletedTask.description,
-                    newTask: taskObject.description
-                });
+                // Determine if this is a truncate or extend operation
+                const isExtend = new Date(newEndTime) > new Date(adjustableTask.endDateTime);
 
                 return {
                     success: false,
                     requiresConfirmation: true,
-                    confirmationType: 'TRUNCATE_COMPLETED_TASK',
-                    completedTaskToTruncate: overlappingCompletedTask,
+                    confirmationType: 'ADJUST_RUNNING_TASK',
+                    adjustableTask,
                     newEndTime,
+                    isExtend,
                     taskObjectToAdd: taskObject,
-                    reason:
-                        `"${overlappingCompletedTask.description}" (completed) is scheduled ${taskStart12} - ${taskEnd12}. ` +
-                        `Truncate it to end at ${newEndTime12} so "${taskObject.description}" can start?`
+                    reason: `"${adjustableTask.description}" is scheduled ${taskStart12} - ${taskEnd12}. ${isExtend ? `Extend it to ${newEndTime12} and mark complete, then start "${taskObject.description}"?` : `Complete it at ${newEndTime12} and start "${taskObject.description}"?`}`
                 };
             }
         }
+    }
 
-        // VALIDATION: Check if reschedule would create locked task conflicts
-        const rescheduleValidation = validateScheduledTaskReschedule(
+    // Verify taskObject is still a valid scheduled task after potential resubmission
+    if (!isScheduledTask(taskObject)) {
+        logger.error('addTask: Invalid scheduled task after resubmission.', taskObject);
+        return {
+            success: false,
+            reason: 'Internal error: Invalid task data after resubmission.'
+        };
+    }
+
+    // Check for overlapping completed tasks - offer to truncate instead of illegal overlap
+    if (!taskData._skipCompletedCheck) {
+        const overlappingCompletedTask = findOverlappingCompletedTask(
             taskObject,
             allCurrentScheduledTasks
         );
-        if (!rescheduleValidation.valid) {
-            logger.info('addTask: Rescheduling would create locked task conflicts.');
-            return { success: false, reason: rescheduleValidation.error };
-        }
 
-        const unlockedOverlappingTasks = checkOverlap(
-            taskObject,
-            allCurrentScheduledTasks.filter((t) => t.id !== taskObject.id && !t.locked)
-        );
-
-        if (unlockedOverlappingTasks.length > 0) {
-            logger.info('addTask: Task overlaps unlocked tasks.');
-            return createOverlapConfirmation(
-                'OVERLAPS_UNLOCKED_OTHERS',
-                { proposedTask: taskObject },
-                `Adding "${taskObject.description}" at ${extractTimeFromDateTime(
-                    new Date(taskObject.startDateTime)
-                )} will overlap other tasks. Reschedule these other tasks?`
+        if (overlappingCompletedTask) {
+            const newEndTime = taskObject.startDateTime;
+            const newEndTime12 = convertTo12HourTime(extractTimeFromDateTime(new Date(newEndTime)));
+            const taskStart12 = convertTo12HourTime(
+                extractTimeFromDateTime(new Date(overlappingCompletedTask.startDateTime))
             );
-        }
+            const taskEnd12 = convertTo12HourTime(
+                extractTimeFromDateTime(new Date(overlappingCompletedTask.endDateTime))
+            );
 
-        // No confirmations needed - add task and reschedule
-        if (!tasks.find((t) => t.id === taskObject.id)) {
-            tasks.push(taskObject);
-        }
-        reorganizeTaskArray();
+            logger.info('addTask: Task overlaps a completed task.', {
+                completedTask: overlappingCompletedTask.description,
+                newTask: taskObject.description
+            });
 
-        const taskInArray = tasks.find((t) => t.id === taskObject.id);
-        let affectedTasks = [taskObject];
-        if (taskInArray && isScheduledTask(taskInArray)) {
-            affectedTasks = performRescheduleAndReorganize(taskInArray);
+            return {
+                success: false,
+                requiresConfirmation: true,
+                confirmationType: 'TRUNCATE_COMPLETED_TASK',
+                completedTaskToTruncate: overlappingCompletedTask,
+                newEndTime,
+                taskObjectToAdd: taskObject,
+                reason:
+                    `"${overlappingCompletedTask.description}" (completed) is scheduled ${taskStart12} - ${taskEnd12}. ` +
+                    `Truncate it to end at ${newEndTime12} so "${taskObject.description}" can start?`
+            };
         }
-        const persistenceFailure = await finalizeTaskModification(affectedTasks);
-        if (persistenceFailure) return persistenceFailure;
-        logger.info('addTask: Scheduled task added and processed.');
-        return createSuccessfulTaskResult(taskObject);
-    } else {
-        // Unscheduled task
-        tasks.push(taskObject);
-        const persistenceFailure = await finalizeTaskModification(taskObject);
-        if (persistenceFailure) return persistenceFailure;
-        const placement = enterUnscheduledSequence(taskObject);
-        logger.info('addTask: Unscheduled task added.');
-        return createSuccessfulTaskResult(placement.task);
     }
+
+    const conflict = lockedConflict(taskObject, allCurrentScheduledTasks);
+    if (conflict) return conflict;
+    if (overlapsUnlocked(taskObject, allCurrentScheduledTasks)) {
+        return createOverlapConfirmation(
+            'OVERLAPS_UNLOCKED_OTHERS',
+            { proposedTask: taskObject },
+            `Adding "${taskObject.description}" at ${extractTimeFromDateTime(
+                new Date(taskObject.startDateTime)
+            )} will overlap other tasks. Reschedule these other tasks?`
+        );
+    }
+
+    return saveAddedTask(taskObject);
+}
+
+async function savePlacedTask(task) {
+    const affected = isScheduledTask(task) ? performRescheduleAndReorganize(task) : [task];
+    return finalizeTaskModification(affected);
+}
+
+async function saveAddedTask(task, confirmed = false) {
+    if (task.type === 'scheduled') {
+        if (!getTaskById(task.id)) tasks.push(task);
+        reorganizeTaskArray();
+        const stored = getTaskById(task.id);
+        const failure = isScheduledTask(stored)
+            ? await savePlacedTask(stored)
+            : await finalizeTaskModification([task]);
+        return failure || createSuccessfulTaskResult(task);
+    }
+    if (!confirmed || !getTaskById(task.id)) tasks.push(task);
+    const failure = await finalizeTaskModification(task);
+    if (failure) return failure;
+    return createSuccessfulTaskResult(enterUnscheduledSequence(task).task);
 }
 
 export async function confirmAddTaskAndReschedule(confirmedPayload) {
-    logger.debug('confirmAddTaskAndReschedule called with payload:', confirmedPayload);
-
     const taskToAdd =
         confirmedPayload.proposedTask ??
         confirmedPayload.task ??
@@ -894,40 +839,16 @@ export async function confirmAddTaskAndReschedule(confirmedPayload) {
     }
 
     if (taskToAdd.type === 'scheduled') {
-        // VALIDATION: Before adding, check if reschedule would create locked conflicts
-        const allCurrentScheduledTasks = getSortedScheduledTasks();
-        const rescheduleValidation = validateScheduledTaskReschedule(
-            taskToAdd,
-            allCurrentScheduledTasks
-        );
-        if (!rescheduleValidation.valid) {
-            logger.info('confirmAddTaskAndReschedule: Locked task conflicts.');
-            return { success: false, reason: rescheduleValidation.error };
-        }
-
-        if (!tasks.find((t) => t.id === taskToAdd.id)) {
-            tasks.push(taskToAdd);
-        }
-        reorganizeTaskArray();
-
-        const taskInArray = tasks.find((t) => t.id === taskToAdd.id);
-        let affectedTasks = [taskToAdd];
-        if (taskInArray && isScheduledTask(taskInArray)) {
-            affectedTasks = performRescheduleAndReorganize(taskInArray);
-        }
-        const persistenceFailure = await finalizeTaskModification(affectedTasks);
-        if (persistenceFailure) return persistenceFailure;
-    } else {
-        // Unscheduled task
-        if (!tasks.find((t) => t.id === taskToAdd.id)) {
-            tasks.push(taskToAdd);
-        }
-        const persistenceFailure = await finalizeTaskModification(taskToAdd);
-        if (persistenceFailure) return persistenceFailure;
-        const placement = enterUnscheduledSequence(taskToAdd);
-        return createSuccessfulTaskResult(placement.task);
+        const conflict = lockedConflict(taskToAdd, getSortedScheduledTasks());
+        if (conflict) return conflict;
     }
-    return createSuccessfulTaskResult(taskToAdd);
+    return saveAddedTask(taskToAdd, true);
+}
+
+async function saveTaskEdit(index, proposed) {
+    tasks[index] = { ...tasks[index], ...proposed };
+    const failure = await savePlacedTask(tasks[index]);
+    return failure || { success: true, task: tasks[index] };
 }
 
 export async function updateTask(index, taskData) {
@@ -949,9 +870,7 @@ export async function updateTask(index, taskData) {
         ...getCategoryReferenceFields(categoryReference)
     };
 
-    let wasShiftedByLocked = false;
-    let originalProposedStartDateTime = null;
-    let unlockedOverlappingTasks = []; // Initialize for wider scope
+    let autoRescheduledMessage;
 
     if (updatedProposedDetails.type === 'scheduled') {
         updatedProposedDetails.duration = taskData.duration;
@@ -966,8 +885,6 @@ export async function updateTask(index, taskData) {
             updatedProposedDetails.startDateTime,
             updatedProposedDetails.duration
         );
-        originalProposedStartDateTime = updatedProposedDetails.startDateTime;
-
         const allOtherScheduledTasks = tasks.filter(
             (t) => t.type === 'scheduled' && t.id !== existingTask.id
         );
@@ -976,63 +893,28 @@ export async function updateTask(index, taskData) {
             allOtherScheduledTasks
         );
 
-        if (
+        const shifted =
             taskAfterLockedCheck.startDateTime &&
-            originalProposedStartDateTime &&
-            taskAfterLockedCheck.startDateTime !== originalProposedStartDateTime
-        ) {
-            wasShiftedByLocked = true;
-            logger.info(
-                'updateTask: Task update shifted due to locked tasks. Original proposed start:',
-                originalProposedStartDateTime,
-                'New start:',
-                taskAfterLockedCheck.startDateTime
-            );
-        }
+            updatedProposedDetails.startDateTime &&
+            taskAfterLockedCheck.startDateTime !== updatedProposedDetails.startDateTime;
         updatedProposedDetails = taskAfterLockedCheck;
-
-        // VALIDATION: Check if update would create locked task conflicts
-        const rescheduleValidation = validateScheduledTaskReschedule(
-            updatedProposedDetails,
-            allOtherScheduledTasks
-        );
-        if (!rescheduleValidation.valid) {
-            logger.info('updateTask: Rescheduling would create locked task conflicts.');
-            return { success: false, reason: rescheduleValidation.error };
-        }
-
-        // Check for unlocked overlaps
-        const allOverlappingTasks = checkOverlap(
-            updatedProposedDetails,
-            tasks.filter((t) => t.id !== existingTask.id && t.type === 'scheduled')
-        );
-        unlockedOverlappingTasks = allOverlappingTasks.filter((t) => !t.locked);
-
-        if (unlockedOverlappingTasks.length > 0) {
-            if (wasShiftedByLocked) {
-                logger.info('updateTask: Auto-rescheduling after locked shift.');
-                tasks[index] = { ...existingTask, ...updatedProposedDetails };
-                let shiftAffected = [tasks[index]];
-                if (isScheduledTask(tasks[index])) {
-                    shiftAffected = performRescheduleAndReorganize(tasks[index]);
-                }
-                const persistenceFailure = await finalizeTaskModification(shiftAffected);
-                if (persistenceFailure) return persistenceFailure;
-                return {
-                    success: true,
-                    task: tasks[index],
-                    autoRescheduledMessage:
-                        'Task updated. Adjusted for locked tasks and automatically rescheduled others.'
-                };
-            } else {
-                logger.info('updateTask: Confirmation needed for overlap.');
+        const conflict = lockedConflict(updatedProposedDetails, allOtherScheduledTasks);
+        if (conflict) return conflict;
+        if (overlapsUnlocked(updatedProposedDetails, allOtherScheduledTasks)) {
+            if (!shifted) {
                 return createOverlapConfirmation(
                     'UPDATE',
                     { taskIndex: index, updatedTaskObject: updatedProposedDetails },
                     'Updating this task may overlap. Reschedule others?'
                 );
             }
+            const result = await saveTaskEdit(index, updatedProposedDetails);
+            if (result.success)
+                result.autoRescheduledMessage =
+                    'Task updated. Adjusted for locked tasks and automatically rescheduled others.';
+            return result;
         }
+        if (shifted) autoRescheduledMessage = 'Task updated. It was adjusted for locked tasks.';
     } else {
         updatedProposedDetails.priority = taskData.priority || 'medium';
         updatedProposedDetails.estDuration = taskData.estDuration;
@@ -1054,19 +936,9 @@ export async function updateTask(index, taskData) {
     );
     if (!validation.isValid) return { success: false, reason: validation.reason };
 
-    tasks[index] = { ...existingTask, ...updatedProposedDetails };
-    let updateAffected = [tasks[index]];
-    if (isScheduledTask(tasks[index])) {
-        updateAffected = performRescheduleAndReorganize(tasks[index]);
-    }
-    const persistenceFailure = await finalizeTaskModification(updateAffected);
-    if (persistenceFailure) return persistenceFailure;
-
-    const autoMessage =
-        wasShiftedByLocked && unlockedOverlappingTasks.length === 0
-            ? 'Task updated. It was adjusted for locked tasks.'
-            : undefined;
-    return { success: true, task: tasks[index], autoRescheduledMessage: autoMessage };
+    const result = await saveTaskEdit(index, updatedProposedDetails);
+    if (result.success) result.autoRescheduledMessage = autoRescheduledMessage;
+    return result;
 }
 
 export function doScheduledTaskNow(taskId, startTime) {
@@ -1130,32 +1002,14 @@ export async function confirmUpdateTaskAndReschedule(confirmedPayload) {
         return { success: false, reason: 'Invalid data for update confirmation.' };
     }
 
-    const existingTask = tasks[index];
-
-    // VALIDATION: Check if update would create locked task conflicts
     if (updatedTaskObject.type === 'scheduled') {
-        const allOtherScheduledTasks = tasks.filter(
-            (t) => t.type === 'scheduled' && t.id !== existingTask.id
+        const others = tasks.filter(
+            (task) => task.type === 'scheduled' && task.id !== tasks[index].id
         );
-        const rescheduleValidation = validateScheduledTaskReschedule(
-            updatedTaskObject,
-            allOtherScheduledTasks
-        );
-        if (!rescheduleValidation.valid) {
-            logger.info('confirmUpdateTaskAndReschedule: Locked task conflicts.');
-            return { success: false, reason: rescheduleValidation.error };
-        }
+        const conflict = lockedConflict(updatedTaskObject, others);
+        if (conflict) return conflict;
     }
-
-    tasks[index] = { ...existingTask, ...updatedTaskObject };
-
-    let confirmAffected = [tasks[index]];
-    if (isScheduledTask(tasks[index])) {
-        confirmAffected = performRescheduleAndReorganize(tasks[index]);
-    }
-    const persistenceFailure = await finalizeTaskModification(confirmAffected);
-    if (persistenceFailure) return persistenceFailure;
-    return { success: true, task: tasks[index] };
+    return saveTaskEdit(index, updatedTaskObject);
 }
 
 /**
@@ -1241,26 +1095,14 @@ export async function confirmCompleteLate(index, newEndTime, newDuration) {
     };
 
     const allOtherScheduledTasks = tasks.filter((t) => t.type === 'scheduled' && t.id !== task.id);
-    const plan = calculateReschedulePlan(taskWithNewDuration, allOtherScheduledTasks);
-    const validationResult = validateReschedulePlan(plan);
-
-    if (!validationResult.success) {
-        logger.info(
-            'confirmCompleteLate: Extending task would create locked task conflicts.',
-            validationResult
-        );
-        const errorMessage = generateLockedConflictMessage(taskWithNewDuration, validationResult);
-        return {
-            success: false,
-            reason: errorMessage
-        };
-    }
+    const conflict = lockedConflict(taskWithNewDuration, allOtherScheduledTasks);
+    if (conflict) return conflict;
 
     // Validation passed - update task with late completion details
     task.editing = false;
     task.status = 'completed';
     task.duration = newDuration;
-    task.endDateTime = calculateEndDateTime(task.startDateTime, task.duration);
+    task.endDateTime = taskWithNewDuration.endDateTime;
 
     // Reschedule other tasks if needed (and resort the task list)
     const lateAffected = performRescheduleAndReorganize(task);
@@ -1270,106 +1112,56 @@ export async function confirmCompleteLate(index, newEndTime, newDuration) {
     return { success: true, task };
 }
 
-/**
- * Adjust a task's end time (truncate or extend) and mark it complete
- * Used when adding a new task that starts after an incomplete task began
- * @param {string} taskId - ID of task to adjust
- * @param {string} newEndDateTime - ISO datetime for new end time
- * @returns {Object} {success, task, originalEndTime, newDuration, wasExtended}
- */
-export async function adjustAndCompleteTask(taskId, newEndDateTime) {
-    const taskIndex = tasks.findIndex((t) => t.id === taskId);
-    if (taskIndex === -1) {
-        return { success: false, reason: 'Task not found' };
-    }
-
-    const task = tasks[taskIndex];
-    if (task.type !== 'scheduled') {
-        return { success: false, reason: 'Only scheduled tasks can be adjusted' };
-    }
-
-    const originalEndTime = task.endDateTime;
-    const wasExtended = new Date(newEndDateTime) > new Date(originalEndTime);
-
-    // Calculate new duration
-    const startTime = new Date(task.startDateTime);
-    const endTime = new Date(newEndDateTime);
-    const newDuration = Math.round((endTime - startTime) / 60000); // minutes
-
-    if (newDuration <= 0) {
-        return { success: false, reason: 'New end time must be after start time' };
-    }
-
-    // Update task
-    task.endDateTime = newEndDateTime;
-    task.duration = newDuration;
-    task.status = 'completed';
-    task.editing = false;
-
-    const persistenceFailure = await finalizeTaskModification(task);
-    if (persistenceFailure) return persistenceFailure;
-
-    return {
-        success: true,
-        task,
-        originalEndTime,
-        newDuration,
-        wasExtended
-    };
+/** Finish an in-progress task at the approved end time. */
+export function adjustAndCompleteTask(taskId, newEndDateTime) {
+    return changeTaskEndTime(taskId, newEndDateTime, { complete: true });
 }
 
-/**
- * Truncates a completed task's end time to allow a new task to start
- * @param {string} taskId - The ID of the completed task to truncate
- * @param {string} newEndDateTime - The new end DateTime for the completed task
- * @returns {TaskOperationResult} Result of the operation
- */
-export async function truncateCompletedTask(taskId, newEndDateTime) {
-    const taskIndex = tasks.findIndex((t) => t.id === taskId);
-    if (taskIndex === -1) {
-        return { success: false, reason: 'Task not found' };
-    }
+/** Shorten a previously completed task without changing its editing state. */
+export function truncateCompletedTask(taskId, newEndDateTime) {
+    return changeTaskEndTime(taskId, newEndDateTime, { complete: false });
+}
 
-    const task = tasks[taskIndex];
+async function changeTaskEndTime(taskId, newEndDateTime, { complete }) {
+    const task = getTaskById(taskId);
+    if (!task) return { success: false, reason: 'Task not found' };
     if (task.type !== 'scheduled') {
-        return { success: false, reason: 'Only scheduled tasks can be truncated' };
+        return {
+            success: false,
+            reason: complete
+                ? 'Only scheduled tasks can be adjusted'
+                : 'Only scheduled tasks can be truncated'
+        };
     }
-
-    if (task.status !== 'completed') {
+    if (!complete && task.status !== 'completed') {
         return { success: false, reason: 'Only completed tasks can be truncated' };
     }
 
     const originalEndTime = task.endDateTime;
-
-    // Calculate new duration
-    const startTime = new Date(task.startDateTime);
-    const endTime = new Date(newEndDateTime);
-    const newDuration = Math.round((endTime - startTime) / 60000); // minutes
-
+    const newDuration = Math.round(
+        (new Date(newEndDateTime) - new Date(task.startDateTime)) / 60000
+    );
     if (newDuration <= 0) {
         return { success: false, reason: 'New end time must be after start time' };
     }
-
-    // Update task
     task.endDateTime = newEndDateTime;
     task.duration = newDuration;
-
-    const persistenceFailure = await finalizeTaskModification(task);
-    if (persistenceFailure) return persistenceFailure;
-
+    if (complete) {
+        task.status = 'completed';
+        task.editing = false;
+    }
+    const failure = await finalizeTaskModification(task);
+    if (failure) return failure;
+    const result = { success: true, task, originalEndTime, newDuration };
+    if (complete)
+        return { ...result, wasExtended: new Date(newEndDateTime) > new Date(originalEndTime) };
     logger.info('truncateCompletedTask: Truncated completed task.', {
         taskId,
         originalEndTime,
         newEndDateTime,
         newDuration
     });
-
-    return {
-        success: true,
-        task,
-        originalEndTime,
-        newDuration
-    };
+    return result;
 }
 
 export function editTask(index) {
@@ -1426,117 +1218,60 @@ export async function deleteUnscheduledTask(taskId, confirmed = false) {
     return deleteTask(taskIndex, confirmed || tasks[taskIndex].confirmingDelete);
 }
 
-export async function consumeUnscheduledTask(taskId) {
-    const taskIndex = tasks.findIndex((t) => t.id === taskId && t.type === 'unscheduled');
-    if (taskIndex === -1) {
-        return { success: false, reason: 'Unscheduled task not found.' };
+export function forgetConsumedBacklogTask(taskId) {
+    const keep = (task) => task.id !== taskId || task.type !== 'unscheduled';
+    tasks = tasks.filter(keep);
+    durableTaskSnapshot = durableTaskSnapshot.filter(keep);
+    invalidateTaskCaches();
+}
+
+export function consumeUnscheduledTask(taskId) {
+    return deleteUnscheduledTask(taskId, true);
+}
+
+async function deleteMatchingTasks(matches, label) {
+    const remainingTasks = [];
+    const deletedTaskIds = [];
+    for (const task of tasks) {
+        if (matches(task)) deletedTaskIds.push(task.id);
+        else remainingTasks.push(task);
     }
 
-    const taskToConsume = tasks[taskIndex];
-    tasks.splice(taskIndex, 1);
-    resetAllUIFlags();
-    const persistenceFailure = await finalizeTaskModification(null, {
-        deletedTaskIds: [taskToConsume.id]
-    });
-    if (persistenceFailure) return persistenceFailure;
+    const tasksDeleted = deletedTaskIds.length;
 
-    return { success: true, task: taskToConsume };
+    if (tasksDeleted > 0) {
+        replaceTaskState(remainingTasks);
+        const failure = await finalizeTaskModification(null, { deletedTaskIds });
+        if (failure) return failure;
+    }
+
+    const message = tasksDeleted ? `${tasksDeleted} ${label} deleted.` : `No ${label} to delete.`;
+    logger.info(message);
+    return { success: true, message, tasksDeleted };
 }
 
 export async function deleteAllTasks() {
     if (tasks.length === 0) return { success: true, tasksDeleted: 0 };
-    const num = tasks.length;
-    const deletedTaskIds = tasks.map((task) => task.id);
-    replaceTaskState([]);
-    const persistenceFailure = await finalizeTaskModification(null, { deletedTaskIds });
-    if (persistenceFailure) return persistenceFailure;
-    logger.info(`deleteAllTasks: All ${num} tasks have been deleted.`);
-    return { success: true, message: `${num} tasks deleted.`, tasksDeleted: num };
+    return deleteMatchingTasks(() => true, 'tasks');
 }
 
-export async function deleteAllScheduledTasks() {
-    const currentTasks = getTaskState();
+export function deleteAllScheduledTasks() {
     const today = extractDateFromDateTime(new Date());
-    const tasksToDelete = currentTasks.filter((task) => isTaskScheduledForLocalDate(task, today));
-    const remainingTasks = currentTasks.filter((task) => !tasksToDelete.includes(task));
-    const scheduledTasksCount = tasksToDelete.length;
-
-    if (scheduledTasksCount === 0) {
-        logger.info('deleteAllScheduledTasks: No scheduled tasks to delete.');
-        return { success: true, message: 'No scheduled tasks to delete.', tasksDeleted: 0 };
-    }
-
-    replaceTaskState(remainingTasks);
-    const persistenceFailure = await finalizeTaskModification(null, {
-        deletedTaskIds: tasksToDelete.map((task) => task.id)
-    });
-    if (persistenceFailure) return persistenceFailure;
-    logger.info(
-        `deleteAllScheduledTasks: All ${scheduledTasksCount} scheduled tasks have been deleted.`
+    return deleteMatchingTasks(
+        (task) => isTaskScheduledForLocalDate(task, today),
+        'scheduled tasks'
     );
-    return {
-        success: true,
-        message: `${scheduledTasksCount} scheduled tasks deleted.`,
-        tasksDeleted: scheduledTasksCount
-    };
 }
 
-export async function deleteCompletedTasks() {
-    const currentTasks = getTaskState();
-    const tasksToDelete = currentTasks.filter((task) => task.status === 'completed');
-    const incompleteTasks = currentTasks.filter((task) => !tasksToDelete.includes(task));
-    const completedTasksCount = tasksToDelete.length;
-
-    if (completedTasksCount === 0) {
-        logger.info('deleteCompletedTasks: No completed tasks to delete.');
-        return { success: true, message: 'No completed tasks to delete.', tasksDeleted: 0 };
-    }
-
-    replaceTaskState(incompleteTasks);
-    const persistenceFailure = await finalizeTaskModification(null, {
-        deletedTaskIds: tasksToDelete.map((task) => task.id)
-    });
-    if (persistenceFailure) return persistenceFailure;
-    logger.info(
-        `deleteCompletedTasks: All ${completedTasksCount} completed tasks have been deleted.`
-    );
-    return {
-        success: true,
-        message: `${completedTasksCount} completed tasks deleted.`,
-        tasksDeleted: completedTasksCount
-    };
+export function deleteCompletedTasks() {
+    return deleteMatchingTasks((task) => task.status === 'completed', 'completed tasks');
 }
 
-export async function deleteCompletedUnscheduledTasks() {
-    const currentTasks = getTaskState();
-    const tasksToDelete = currentTasks.filter(
-        (task) => task.type === 'unscheduled' && task.status === 'completed'
+export function deleteCompletedUnscheduledTasks() {
+    return deleteMatchingTasks(
+        (task) => task.type === 'unscheduled' && task.status === 'completed',
+        'completed unscheduled tasks'
     );
-    const remainingTasks = currentTasks.filter((task) => !tasksToDelete.includes(task));
-    const completedUnscheduledTasksCount = tasksToDelete.length;
-
-    if (completedUnscheduledTasksCount === 0) {
-        logger.info('deleteCompletedUnscheduledTasks: No completed unscheduled tasks to delete.');
-        return {
-            success: true,
-            message: 'No completed unscheduled tasks to delete.',
-            tasksDeleted: 0
-        };
-    }
-
-    replaceTaskState(remainingTasks);
-    const persistenceFailure = await finalizeTaskModification(null, {
-        deletedTaskIds: tasksToDelete.map((task) => task.id)
-    });
-    if (persistenceFailure) return persistenceFailure;
-    logger.info(
-        `deleteCompletedUnscheduledTasks: ${completedUnscheduledTasksCount} completed unscheduled tasks have been deleted.`
-    );
-    return {
-        success: true,
-        message: `${completedUnscheduledTasksCount} completed unscheduled tasks deleted.`,
-        tasksDeleted: completedUnscheduledTasksCount
-    };
 }
 
 export async function rolloverPriorDayScheduledTasks(now = new Date()) {
@@ -1582,130 +1317,66 @@ export async function rolloverPriorDayScheduledTasks(now = new Date()) {
     };
 }
 
-export async function scheduleUnscheduledTask(taskId, startTime, duration) {
-    const taskIndex = tasks.findIndex((t) => t.id === taskId && t.type === 'unscheduled');
-    if (taskIndex === -1) return { success: false, reason: 'Unscheduled task not found.' };
-    const unscheduledTask = tasks[taskIndex];
-    const newScheduledTaskData = {
-        description: unscheduledTask.description,
+export function scheduleUnscheduledTask(taskId, startTime, duration) {
+    return placeUnscheduledTask(taskId, startTime, duration, false);
+}
+
+export async function confirmScheduleUnscheduledTask(taskId, scheduledTaskData) {
+    return placeUnscheduledTask(
+        taskId,
+        scheduledTaskData?.startTime,
+        scheduledTaskData?.duration,
+        true
+    );
+}
+
+async function placeUnscheduledTask(taskId, startTime, duration, confirmed) {
+    const index = tasks.findIndex((task) => task.id === taskId && task.type === 'unscheduled');
+    if (index === -1) return { success: false, reason: 'Unscheduled task not found.' };
+    const source = tasks[index];
+    const proposedTask = convertUnscheduledTaskToScheduled(source, startTime, duration);
+    const others = tasks.filter((task) => task.type === 'scheduled');
+    const scheduledTaskData = {
+        description: source.description,
         startTime,
-        duration: duration || unscheduledTask.estDuration, // Use provided duration or fall back to estimated
+        duration: proposedTask.duration,
         taskType: 'scheduled',
-        category: unscheduledTask.category || null
+        category: source.category || null
     };
 
-    // Project the same stable entity into scheduled state for every validation branch.
-    let tempScheduledTask = convertUnscheduledTaskToScheduled(
-        unscheduledTask,
-        startTime,
-        newScheduledTaskData.duration
-    );
-    const allScheduledTasks = tasks.filter((t) => t.type === 'scheduled');
-
-    // Step 1: Check and adjust for locked task conflicts (shift if needed)
-    const adjustedTask = checkAndAdjustForLockedTasks(tempScheduledTask, allScheduledTasks);
-    const wasShiftedByLocked = adjustedTask.startDateTime !== tempScheduledTask.startDateTime;
-
-    if (wasShiftedByLocked) {
-        // Task was shifted to avoid locked task - ask user to confirm
-        return {
-            success: false,
-            requiresConfirmation: true,
-            confirmationType: 'RESCHEDULE_NEEDS_SHIFT_DUE_TO_LOCKED',
-            proposedTask: adjustedTask,
-            context: {
-                unscheduledTaskId: taskId,
-                scheduledTaskData: {
-                    ...newScheduledTaskData,
-                    startTime: extractTimeFromDateTime(new Date(adjustedTask.startDateTime))
-                }
-            },
-            reason: `Task would overlap a locked task. Schedule at ${extractTimeFromDateTime(
-                new Date(adjustedTask.startDateTime)
-            )} instead?`
-        };
+    if (!confirmed) {
+        const adjusted = checkAndAdjustForLockedTasks(proposedTask, others);
+        if (adjusted.startDateTime !== proposedTask.startDateTime) {
+            const adjustedTime = extractTimeFromDateTime(new Date(adjusted.startDateTime));
+            return createOverlapConfirmation(
+                'NEEDS_SHIFT_DUE_TO_LOCKED',
+                {
+                    proposedTask: adjusted,
+                    context: {
+                        unscheduledTaskId: taskId,
+                        scheduledTaskData: { ...scheduledTaskData, startTime: adjustedTime }
+                    }
+                },
+                `Task would overlap a locked task. Schedule at ${adjustedTime} instead?`
+            );
+        }
     }
-
-    tempScheduledTask = adjustedTask;
-
-    // Step 2: Validate that rescheduling won't create locked conflicts
-    const rescheduleValidation = validateScheduledTaskReschedule(
-        tempScheduledTask,
-        allScheduledTasks
-    );
-    if (!rescheduleValidation.valid) {
-        logger.info('scheduleUnscheduledTask: Locked task conflicts.');
-        return { success: false, reason: rescheduleValidation.error };
-    }
-
-    // Step 3: Check for unlocked overlaps
-    const unlockedOverlaps = checkOverlap(
-        tempScheduledTask,
-        allScheduledTasks.filter((t) => !t.locked)
-    );
-
-    if (unlockedOverlaps.length > 0) {
+    const conflict = lockedConflict(proposedTask, others);
+    if (conflict) return conflict;
+    if (!confirmed && overlapsUnlocked(proposedTask, others)) {
         return createOverlapConfirmation(
             'SCHEDULE_UNSCHEDULED',
             {
-                proposedTask: tempScheduledTask,
-                context: {
-                    unscheduledTaskId: taskId,
-                    scheduledTaskData: newScheduledTaskData
-                }
+                proposedTask,
+                context: { unscheduledTaskId: taskId, scheduledTaskData }
             },
             'Scheduling will overlap other tasks. Reschedule them?'
         );
     }
-
-    // No conflicts - proceed with scheduling
-    const newScheduledTask = convertUnscheduledTaskToScheduled(
-        unscheduledTask,
-        startTime,
-        newScheduledTaskData.duration
-    );
-    tasks[taskIndex] = newScheduledTask;
+    tasks[index] = proposedTask;
     reorganizeTaskArray();
-
-    const schedAffected = performRescheduleAndReorganize(newScheduledTask);
-    const persistenceFailure = await finalizeTaskModification(schedAffected);
-    if (persistenceFailure) return persistenceFailure;
-    return createSuccessfulTaskResult(newScheduledTask);
-}
-
-export async function confirmScheduleUnscheduledTask(unscheduledTaskId, newScheduledTaskData) {
-    const taskIndex = tasks.findIndex(
-        (t) => t.id === unscheduledTaskId && t.type === 'unscheduled'
-    );
-
-    if (taskIndex === -1) {
-        return { success: false, reason: 'Unscheduled task not found.' };
-    }
-    const unscheduledTask = tasks[taskIndex];
-    const newScheduledTask = convertUnscheduledTaskToScheduled(
-        unscheduledTask,
-        newScheduledTaskData.startTime,
-        newScheduledTaskData.duration || unscheduledTask.estDuration
-    );
-
-    // VALIDATION: Check if rescheduling would create locked task conflicts
-    const allScheduledTasks = tasks.filter((t) => t.type === 'scheduled');
-    const rescheduleValidation = validateScheduledTaskReschedule(
-        newScheduledTask,
-        allScheduledTasks
-    );
-    if (!rescheduleValidation.valid) {
-        logger.info('confirmScheduleUnscheduledTask: Locked task conflicts.');
-        return { success: false, reason: rescheduleValidation.error };
-    }
-
-    tasks[taskIndex] = newScheduledTask;
-    reorganizeTaskArray();
-
-    const confirmSchedAffected = performRescheduleAndReorganize(newScheduledTask);
-    const persistenceFailure = await finalizeTaskModification(confirmSchedAffected);
-    if (persistenceFailure) return persistenceFailure;
-    return createSuccessfulTaskResult(newScheduledTask);
+    const failure = await savePlacedTask(proposedTask);
+    return failure || createSuccessfulTaskResult(proposedTask);
 }
 
 export async function toggleUnscheduledTaskCompleteState(taskId) {

@@ -125,6 +125,21 @@ export function findAdjustableTask(startDateTime, scheduledTasks) {
 // LOCKED TASK HANDLING
 // ============================================================================
 
+// Locks are ordered by start time. Once a task moves past a lock's end,
+// no later move can bring it back into that lock.
+function placeAfterLocks(startDateTime, endDateTime, duration, sortedLocks) {
+    for (const lock of sortedLocks) {
+        if (
+            new Date(startDateTime) < new Date(lock.endDateTime) &&
+            new Date(endDateTime) > new Date(lock.startDateTime)
+        ) {
+            startDateTime = lock.endDateTime;
+            endDateTime = calculateEndDateTime(startDateTime, duration);
+        }
+    }
+    return { startDateTime, endDateTime };
+}
+
 /**
  * Adjusts a task's start time to avoid overlapping with locked tasks
  * @param {Object} taskToAdjust - Task to potentially adjust
@@ -141,58 +156,27 @@ export function checkAndAdjustForLockedTasks(taskToAdjust, allScheduledTasks) {
         return taskToAdjust;
     }
 
-    const adjustedTask = { ...taskToAdjust };
-
-    const sortedLockedTasks = allScheduledTasks
+    const locks = allScheduledTasks
         .filter(
-            (t) =>
-                t.id !== adjustedTask.id &&
-                t.type === 'scheduled' &&
-                t.locked &&
-                t.status !== 'completed'
+            (task) =>
+                task.id !== taskToAdjust.id &&
+                task.type === 'scheduled' &&
+                task.startDateTime &&
+                task.endDateTime &&
+                task.locked &&
+                task.status !== 'completed'
         )
-        .sort((a, b) => new Date(a.startDateTime).getTime() - new Date(b.startDateTime).getTime());
-
-    if (sortedLockedTasks.length === 0) {
-        return adjustedTask;
-    }
-
-    let hasBeenAdjustedInLoop;
-    let iterations = 0;
-    const MAX_ITERATIONS = sortedLockedTasks.length * 2;
-
-    do {
-        hasBeenAdjustedInLoop = false;
-        iterations++;
-        if (iterations > MAX_ITERATIONS) {
-            logger.warn(
-                'checkAndAdjustForLockedTasks: Max iterations reached, potential infinite loop. Returning task as is.',
-                adjustedTask
-            );
-            return taskToAdjust;
-        }
-
-        for (const lockedTask of sortedLockedTasks) {
-            if (tasksOverlap(adjustedTask, lockedTask)) {
-                logger.debug(
-                    'checkAndAdjustForLockedTasks: Adjusting task',
-                    adjustedTask.description,
-                    'due to locked task',
-                    lockedTask.description
-                );
-                adjustedTask.startDateTime = lockedTask.endDateTime;
-                adjustedTask.endDateTime = calculateEndDateTime(
-                    adjustedTask.startDateTime,
-                    adjustedTask.duration
-                );
-                hasBeenAdjustedInLoop = true;
-                break;
-            }
-        }
-    } while (hasBeenAdjustedInLoop);
-
-    logger.debug('checkAndAdjustForLockedTasks: Final adjusted task', adjustedTask);
-    return adjustedTask;
+        .sort((a, b) => new Date(a.startDateTime) - new Date(b.startDateTime));
+    if (!taskToAdjust.endDateTime) return { ...taskToAdjust };
+    return {
+        ...taskToAdjust,
+        ...placeAfterLocks(
+            taskToAdjust.startDateTime,
+            taskToAdjust.endDateTime,
+            taskToAdjust.duration,
+            locks
+        )
+    };
 }
 
 // ============================================================================
@@ -246,37 +230,6 @@ export function calculateReschedulePlan(taskToPlace, otherScheduledTasks) {
         .filter((t) => t.locked && t.status !== 'completed')
         .sort((a, b) => new Date(a.startDateTime).getTime() - new Date(b.startDateTime).getTime());
 
-    // Helper: find the next available start time that doesn't overlap with locked tasks
-    const findNextAvailableStart = (proposedStart, duration) => {
-        let start = new Date(proposedStart);
-        let end = new Date(calculateEndDateTime(start.toISOString(), duration));
-
-        // Keep pushing past locked tasks until we find a clear slot
-        let iterations = 0;
-        const maxIterations = incompleteLockedTasks.length + 1;
-
-        while (iterations < maxIterations) {
-            let conflictFound = false;
-            for (const lockedTask of incompleteLockedTasks) {
-                const lockedStart = new Date(lockedTask.startDateTime);
-                const lockedEnd = new Date(lockedTask.endDateTime);
-
-                // Check if proposed slot overlaps with this locked task
-                if (start < lockedEnd && end > lockedStart) {
-                    // Conflict! Push to after this locked task
-                    start = lockedEnd;
-                    end = new Date(calculateEndDateTime(start.toISOString(), duration));
-                    conflictFound = true;
-                    break; // Restart the check with new position
-                }
-            }
-            if (!conflictFound) break;
-            iterations++;
-        }
-
-        return start.toISOString();
-    };
-
     // Calculate shifted positions with cascading (flowing around locked tasks)
     const shiftedTaskPlan = [];
     let currentPushPoint = effectiveEndTimeStr;
@@ -287,8 +240,14 @@ export function calculateReschedulePlan(taskToPlace, otherScheduledTasks) {
 
         if (taskStart < pushPoint) {
             // Task needs to be pushed - find next available slot that avoids locked tasks
-            const newStartDateTime = findNextAvailableStart(currentPushPoint, task.duration);
-            const newEndDateTime = calculateEndDateTime(newStartDateTime, task.duration);
+            const slot = placeAfterLocks(
+                currentPushPoint,
+                calculateEndDateTime(currentPushPoint, task.duration),
+                task.duration,
+                incompleteLockedTasks
+            );
+            const newStartDateTime = new Date(slot.startDateTime).toISOString();
+            const newEndDateTime = slot.endDateTime;
             shiftedTaskPlan.push({
                 task,
                 originalStart: task.startDateTime,
