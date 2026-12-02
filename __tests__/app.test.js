@@ -2,12 +2,17 @@
  * @jest-environment jsdom
  */
 
+jest.mock('../public/js/storage.js', () => require('../tests/fixtures/room-storage.js'));
+
 import { startApp } from '../public/js/app.js';
+import { resetTaskRoom, setupAppWithTasks } from '../tests/fixtures/task-room.js';
 import {
+    addTaskDOM,
+    fillTaskForm,
     setupIntegrationTestEnvironment,
     getRenderedTasksDOM,
     clearLocalStorage,
-    createTaskWithDateTime
+    scheduledTask
 } from './test-utils.js';
 
 import {
@@ -20,23 +25,6 @@ import {
 } from '../public/js/tasks/manager.js';
 import { resetEventDelegation, renderTasks, refreshUI } from '../public/js/dom-renderer.js';
 import { getTaskFormElement } from '../public/js/tasks/form-utils.js';
-
-// Mock storage.js to spy on explicit task deltas
-jest.mock('../public/js/storage.js', () => ({
-    prepareStorage: jest.fn(() => Promise.resolve()),
-    initStorage: jest.fn(() => Promise.resolve()),
-    migrateDocTypes: jest.fn(() => Promise.resolve()),
-    putTasks: jest.fn(() => Promise.resolve({ succeededIds: [] })),
-    putConfig: jest.fn(() => Promise.resolve()),
-    deleteTasks: jest.fn(() => Promise.resolve({ succeededIds: [] })),
-    loadTasks: jest.fn(() => []),
-    loadActivities: jest.fn(() => []),
-    loadConfig: jest.fn(() => Promise.resolve(null)),
-    loadConfigWithConflicts: jest.fn(() =>
-        Promise.resolve({ config: null, conflictRevisions: [] })
-    ),
-    resolveConfigConflicts: jest.fn(() => Promise.resolve(null))
-}));
 
 jest.mock('../public/js/tasks/unscheduled-list.js', () => ({
     mountUnscheduledList: jest.fn(() => true),
@@ -83,7 +71,6 @@ jest.mock('../public/js/activities/renderer.js', () => ({
 }));
 jest.mock('../public/js/activities/handlers.js', () => ({
     handleAddActivity: jest.fn(() => Promise.resolve()),
-    handleEditActivity: jest.fn(),
     handleDeleteActivity: jest.fn(() => Promise.resolve()),
     handleSaveActivityEdit: jest.fn(() => Promise.resolve({ success: true }))
 }));
@@ -91,161 +78,77 @@ jest.mock('../public/js/whats-new.js', () => ({
     maybeShowWhatsNew: jest.fn(() => Promise.resolve())
 }));
 import {
-    prepareStorage as mockPrepareStorageInternal,
-    initStorage as mockInitStorageInternal,
-    migrateDocTypes as mockMigrateDocTypesInternal,
-    putTasks as mockPutTasksInternal,
-    putConfig as mockPutConfigInternal,
-    deleteTasks as mockDeleteTasksInternal,
-    loadTasks as mockLoadTasksFromStorageInternal,
-    loadActivities as mockLoadActivitiesFromStorageInternal,
-    loadConfig as mockLoadConfigInternal
+    prepareStorage as mockPrepareStorage,
+    initStorage as mockInitStorage,
+    migrateDocTypes as mockMigrateDocTypes,
+    putTasks as mockPutTasks,
+    putConfig as mockPutConfig,
+    deleteTasks as mockDeleteTasks,
+    loadTasks as mockLoadTasksFromStorage,
+    loadActivities as mockLoadActivitiesFromStorage,
+    loadConfig as mockLoadConfig
 } from '../public/js/storage.js';
 import {
-    onSyncStatusChange as mockOnSyncStatusChangeInternal,
-    onSyncDataChange as mockOnSyncDataChangeInternal,
-    triggerSync as mockTriggerSyncInternal
+    onSyncStatusChange as mockOnSyncStatusChange,
+    onSyncDataChange as mockOnSyncDataChange,
+    triggerSync as mockTriggerSync
 } from '../public/js/sync-manager.js';
 import {
-    loadActivitiesState as mockLoadActivitiesStateInternal,
-    loadRunningActivity as mockLoadRunningActivityInternal,
-    stopTimerAt as mockStopTimerAtInternal,
-    getRunningActivity as mockGetRunningActivityInternal,
-    getActivityState as mockGetActivityStateInternal,
-    getTodaysActivities as mockGetTodaysActivitiesInternal
+    loadActivitiesState as mockLoadActivitiesState,
+    loadRunningActivity as mockLoadRunningActivity,
+    stopTimerAt as mockStopTimerAt,
+    getRunningActivity as mockGetRunningActivity,
+    getActivityState as mockGetActivityState,
+    getTodaysActivities as mockGetTodaysActivities
 } from '../public/js/activities/manager.js';
 import {
-    initializeTimerUI as mockInitializeTimerUIInternal,
-    syncTimerFormState as mockSyncTimerFormStateInternal
+    initializeTimerUI as mockInitializeTimerUI,
+    syncTimerFormState as mockSyncTimerFormState
 } from '../public/js/activities/timer-ui.js';
-import { renderActiveInsightsView as mockRenderActiveInsightsViewInternal } from '../public/js/activities/view-toggle.js';
-import { renderActivities as mockRenderActivitiesInternal } from '../public/js/activities/renderer.js';
+import { renderActiveInsightsView as mockRenderActiveInsightsView } from '../public/js/activities/view-toggle.js';
+import { renderActivities as mockRenderActivities } from '../public/js/activities/renderer.js';
 import {
-    handleAddActivity as mockHandleAddActivityInternal,
-    handleEditActivity as mockHandleEditActivityInternal,
-    handleDeleteActivity as mockHandleDeleteActivityInternal,
-    handleSaveActivityEdit as mockHandleSaveActivityEditInternal
+    handleAddActivity as mockHandleAddActivity,
+    handleDeleteActivity as mockHandleDeleteActivity,
+    handleSaveActivityEdit as mockHandleSaveActivityEdit
 } from '../public/js/activities/handlers.js';
 import * as appCoordinator from '../public/js/app-coordinator.js';
 import { showToast as showToastInternal } from '../public/js/toast-manager.js';
 import {
-    mountUnscheduledList as mockMountUnscheduledListInternal,
-    renderUnscheduledList as mockRenderUnscheduledListInternal,
-    destroyUnscheduledList as mockDestroyUnscheduledListInternal
+    mountUnscheduledList as mockMountUnscheduledList,
+    renderUnscheduledList as mockRenderUnscheduledList,
+    destroyUnscheduledList as mockDestroyUnscheduledList
 } from '../public/js/tasks/unscheduled-list.js';
-import { maybeShowWhatsNew as mockMaybeShowWhatsNewInternal } from '../public/js/whats-new.js';
-
-const mockPrepareStorage = jest.mocked(mockPrepareStorageInternal);
-const mockInitStorage = jest.mocked(mockInitStorageInternal);
-const mockMigrateDocTypes = jest.mocked(mockMigrateDocTypesInternal);
-const mockPutTasks = jest.mocked(mockPutTasksInternal);
-const mockPutConfig = jest.mocked(mockPutConfigInternal);
-const mockDeleteTasks = jest.mocked(mockDeleteTasksInternal);
-const mockLoadTasksFromStorage = jest.mocked(mockLoadTasksFromStorageInternal);
-const mockLoadActivitiesFromStorage = jest.mocked(mockLoadActivitiesFromStorageInternal);
-const mockLoadConfig = jest.mocked(mockLoadConfigInternal);
-const mockOnSyncStatusChange = jest.mocked(mockOnSyncStatusChangeInternal);
-const mockOnSyncDataChange = jest.mocked(mockOnSyncDataChangeInternal);
-const mockTriggerSync = jest.mocked(mockTriggerSyncInternal);
-const mockLoadActivitiesState = jest.mocked(mockLoadActivitiesStateInternal);
-const mockLoadRunningActivity = jest.mocked(mockLoadRunningActivityInternal);
-const mockStopTimerAt = jest.mocked(mockStopTimerAtInternal);
-const mockGetRunningActivity = jest.mocked(mockGetRunningActivityInternal);
-const mockGetActivityState = jest.mocked(mockGetActivityStateInternal);
-const mockGetTodaysActivities = jest.mocked(mockGetTodaysActivitiesInternal);
-const mockInitializeTimerUI = jest.mocked(mockInitializeTimerUIInternal);
-const mockSyncTimerFormState = jest.mocked(mockSyncTimerFormStateInternal);
-const mockRenderActiveInsightsView = jest.mocked(mockRenderActiveInsightsViewInternal);
-const mockRenderActivities = jest.mocked(mockRenderActivitiesInternal);
-const mockHandleAddActivity = jest.mocked(mockHandleAddActivityInternal);
-const mockHandleEditActivity = jest.mocked(mockHandleEditActivityInternal);
-const mockHandleDeleteActivity = jest.mocked(mockHandleDeleteActivityInternal);
-const mockHandleSaveActivityEdit = jest.mocked(mockHandleSaveActivityEditInternal);
-const mockMountUnscheduledList = jest.mocked(mockMountUnscheduledListInternal);
-const mockRenderUnscheduledList = jest.mocked(mockRenderUnscheduledListInternal);
-const mockDestroyUnscheduledList = jest.mocked(mockDestroyUnscheduledListInternal);
-const mockMaybeShowWhatsNew = jest.mocked(mockMaybeShowWhatsNewInternal);
+import { maybeShowWhatsNew as mockMaybeShowWhatsNew } from '../public/js/whats-new.js';
 
 describe('App.js Callback Functions', () => {
     let alertSpy;
     let confirmSpy;
     let deleteTaskSpy;
 
-    // Helper function to initialize the app with given tasks loaded from mock localStorage
-    const setupAppWithTasks = async (tasks) => {
-        // Set up the tasks in localStorage so the app will load them
-        mockLoadTasksFromStorage.mockReturnValue(tasks);
-        // Re-setup the integration environment to ensure proper event delegation
-        await setupIntegrationTestEnvironment(startApp);
-    };
+    async function clickTaskButton(taskIndex, buttonSelector, container = '') {
+        const row = document.querySelector(`${container}[data-task-index="${taskIndex}"]`);
+        const button = row?.querySelector(buttonSelector);
+        if (!button) return false;
+        button.dispatchEvent(new Event('click', { bubbles: true }));
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        return true;
+    }
 
-    // Utility functions for DOM interactions
-    const clickDeleteButton = async (taskIndex) => {
-        // Find the task wrapper by index, then find the delete button inside it
-        const taskWrapper = document.querySelector(`[data-task-index="${taskIndex}"]`);
-        if (!taskWrapper) return false;
-
-        const deleteButton = taskWrapper.querySelector('.btn-delete');
-        if (deleteButton) {
-            deleteButton.dispatchEvent(new Event('click', { bubbles: true }));
-            await new Promise((resolve) => setTimeout(resolve, 0));
-            return true;
-        }
-        return false;
-    };
-
-    const clickCancelButton = async (taskIndex) => {
-        // Find the edit form by looking for form with data-task-index attribute
-        const editForm = document.querySelector(`form[data-task-index="${taskIndex}"]`);
-        if (!editForm) return false;
-
-        const cancelButton = editForm.querySelector('.btn-edit-cancel');
-        if (cancelButton) {
-            cancelButton.dispatchEvent(new Event('click', { bubbles: true }));
-            await new Promise((resolve) => setTimeout(resolve, 0));
-            return true;
-        }
-        return false;
-    };
-
-    const clickUnscheduleButton = async (taskIndex) => {
-        const taskWrapper = document.querySelector(`[data-task-index="${taskIndex}"]`);
-        if (!taskWrapper) return false;
-
-        const unscheduleButton = taskWrapper.querySelector('.btn-unschedule');
-        if (unscheduleButton) {
-            unscheduleButton.dispatchEvent(new Event('click', { bubbles: true }));
-            await new Promise((resolve) => setTimeout(resolve, 0));
-            return true;
-        }
-        return false;
-    };
+    function enterStartTimeDraft() {
+        const input = getTaskFormElement().elements.namedItem('start-time');
+        input.value = '15:33';
+        return input;
+    }
 
     beforeEach(async () => {
-        // Reset DOM and app state
-        document.body.innerHTML = '';
+        resetTaskRoom();
         window.alert = jest.fn();
-        clearLocalStorage();
-        jest.clearAllMocks();
-        resetEventDelegation();
-        mockLoadTasksFromStorage.mockReturnValue([]);
         mockLoadActivitiesFromStorage.mockReturnValue([]);
-        mockLoadConfig.mockResolvedValue(null);
-        mockPutConfig.mockResolvedValue(undefined);
         mockLoadActivitiesState.mockResolvedValue([]);
         mockLoadRunningActivity.mockResolvedValue(null);
         mockGetRunningActivity.mockReturnValue(null);
         mockGetActivityState.mockReturnValue([]);
-        mockRenderActivities.mockClear();
-        mockInitializeTimerUI.mockClear();
-        mockSyncTimerFormState.mockClear();
-        mockRenderActiveInsightsView.mockClear();
-        mockHandleAddActivity.mockClear();
-        mockHandleEditActivity.mockClear();
-        mockHandleDeleteActivity.mockClear();
-        mockHandleSaveActivityEdit.mockClear();
-        mockPrepareStorage.mockClear();
-        mockInitStorage.mockClear();
         updateTaskState([]);
 
         // Clean up any existing spies
@@ -382,16 +285,8 @@ describe('App.js Callback Functions', () => {
     describe('onDeleteTask callback', () => {
         const setupTasksForDelete = async () => {
             const tasks = [
-                createTaskWithDateTime({
-                    description: 'Task 1',
-                    startTime: '09:00',
-                    duration: 60
-                }),
-                createTaskWithDateTime({
-                    description: 'Task 2',
-                    startTime: '10:00',
-                    duration: 30
-                })
+                scheduledTask('Task 1', '09:00', 60),
+                scheduledTask('Task 2', '10:00', 30)
             ];
 
             await setupAppWithTasks(tasks);
@@ -405,7 +300,7 @@ describe('App.js Callback Functions', () => {
         test('should expose inline confirmation without deleting on the first tap', async () => {
             await setupTasksForDelete();
 
-            const clicked = await clickDeleteButton(0);
+            const clicked = await clickTaskButton(0, '.btn-delete');
             expect(clicked).toBe(true);
 
             const tasks = getTaskState();
@@ -424,8 +319,8 @@ describe('App.js Callback Functions', () => {
         test('should delete task on the second tap', async () => {
             await setupTasksForDelete();
 
-            await clickDeleteButton(0);
-            await clickDeleteButton(0);
+            await clickTaskButton(0, '.btn-delete');
+            await clickTaskButton(0, '.btn-delete');
 
             // Verify task was deleted
             const tasks = getTaskState();
@@ -453,7 +348,7 @@ describe('App.js Callback Functions', () => {
                     reason: 'Delete failed for test'
                 });
 
-            await clickDeleteButton(0);
+            await clickTaskButton(0, '.btn-delete');
 
             expect(alertSpy).toHaveBeenCalledWith('Alert: Delete failed for test');
         });
@@ -462,7 +357,7 @@ describe('App.js Callback Functions', () => {
             await setupTasksForDelete();
 
             // Try to click delete button for non-existent task
-            const clicked = await clickDeleteButton(999);
+            const clicked = await clickTaskButton(999, '.btn-delete');
             expect(clicked).toBe(false); // Button should not exist
 
             // Tasks should remain unchanged
@@ -773,11 +668,7 @@ describe('App.js Callback Functions', () => {
         });
 
         test('scheduled overlap changes the add button from teal to amber', async () => {
-            const existingTask = createTaskWithDateTime({
-                description: 'Existing meeting',
-                startTime: '10:00',
-                duration: 60
-            });
+            const existingTask = scheduledTask('Existing meeting', '10:00', 60);
 
             await setupAppWithTasks([existingTask]);
 
@@ -1020,11 +911,7 @@ describe('App.js Callback Functions', () => {
         });
 
         test('settings taxonomy changes rerender visible task badges without reload', async () => {
-            const taskWithCategory = createTaskWithDateTime({
-                description: 'Deep Work Task',
-                startTime: '09:00',
-                duration: 60
-            });
+            const taskWithCategory = scheduledTask('Deep Work Task', '09:00', 60);
             taskWithCategory.category = 'work/deep';
 
             await setupAppWithTasks([taskWithCategory]);
@@ -1158,17 +1045,8 @@ describe('App.js Callback Functions', () => {
     describe('onCancelEdit callback', () => {
         const setupTasksForEdit = async () => {
             const tasks = [
-                createTaskWithDateTime({
-                    description: 'Task 1',
-                    startTime: '09:00',
-                    duration: 60
-                }),
-                createTaskWithDateTime({
-                    description: 'Task 2',
-                    startTime: '10:00',
-                    duration: 30,
-                    editing: true
-                })
+                scheduledTask('Task 1', '09:00', 60),
+                scheduledTask('Task 2', '10:00', 30, { editing: true })
             ];
 
             await setupAppWithTasks(tasks);
@@ -1186,7 +1064,7 @@ describe('App.js Callback Functions', () => {
             expect(tasks[1].editing).toBe(true);
 
             // Use the utility function to click cancel button
-            const clicked = await clickCancelButton(1);
+            const clicked = await clickTaskButton(1, '.btn-edit-cancel', 'form');
             expect(clicked).toBe(true);
 
             // Verify task is no longer in edit mode
@@ -1221,7 +1099,7 @@ describe('App.js Callback Functions', () => {
             renderTasks(getTaskState(), taskEventCallbacks);
 
             // Cancel edit for second task only
-            await clickCancelButton(1);
+            await clickTaskButton(1, '.btn-edit-cancel', 'form');
 
             // Verify only second task exited edit mode
             const updatedTasks = getTaskState();
@@ -1249,7 +1127,7 @@ describe('App.js Callback Functions', () => {
         test('should not persist task deltas after canceling edit', async () => {
             await setupTasksForEdit();
 
-            await clickCancelButton(1);
+            await clickTaskButton(1, '.btn-edit-cancel', 'form');
 
             expect(mockPutTasks).not.toHaveBeenCalled();
         });
@@ -1258,17 +1136,8 @@ describe('App.js Callback Functions', () => {
     describe('onDeleteTask and onCancelEdit integration', () => {
         test('should not interfere with each other', async () => {
             const tasks = [
-                createTaskWithDateTime({
-                    description: 'Task 1',
-                    startTime: '09:00',
-                    duration: 60,
-                    editing: true
-                }),
-                createTaskWithDateTime({
-                    description: 'Task 2',
-                    startTime: '10:00',
-                    duration: 30
-                })
+                scheduledTask('Task 1', '09:00', 60, { editing: true }),
+                scheduledTask('Task 2', '10:00', 30)
             ];
 
             await setupAppWithTasks(tasks);
@@ -1277,7 +1146,7 @@ describe('App.js Callback Functions', () => {
             mockPutTasks.mockClear();
 
             // Cancel edit on first task
-            const cancelClicked = await clickCancelButton(0);
+            const cancelClicked = await clickTaskButton(0, '.btn-edit-cancel', 'form');
             expect(cancelClicked).toBe(true);
 
             // Verify first task exited edit mode
@@ -1287,9 +1156,9 @@ describe('App.js Callback Functions', () => {
             // Wait for any potential DOM updates
             await new Promise((resolve) => setTimeout(resolve, 10));
 
-            const deleteClicked = await clickDeleteButton(1);
+            const deleteClicked = await clickTaskButton(1, '.btn-delete');
             expect(deleteClicked).toBe(true);
-            const confirmedDeleteClicked = await clickDeleteButton(1);
+            const confirmedDeleteClicked = await clickTaskButton(1, '.btn-delete');
             expect(confirmedDeleteClicked).toBe(true);
 
             // Verify second task was deleted
@@ -1302,19 +1171,13 @@ describe('App.js Callback Functions', () => {
 
     describe('coordinator boundary integration', () => {
         test('should route scheduled unschedule through the coordinator', async () => {
-            const tasks = [
-                createTaskWithDateTime({
-                    description: 'Task 1',
-                    startTime: '09:00',
-                    duration: 60
-                })
-            ];
+            const tasks = [scheduledTask('Task 1', '09:00', 60)];
 
             await setupAppWithTasks(tasks);
 
             const onTaskUnscheduledSpy = jest.spyOn(appCoordinator, 'onTaskUnscheduled');
 
-            const clicked = await clickUnscheduleButton(0);
+            const clicked = await clickTaskButton(0, '.btn-unschedule');
             expect(clicked).toBe(true);
 
             expect(onTaskUnscheduledSpy).toHaveBeenCalledWith({
@@ -1337,13 +1200,7 @@ describe('App.js Callback Functions', () => {
     describe('Additional Branch Coverage Tests', () => {
         describe('onCompleteTask callback coverage', () => {
             test('should handle user denying late completion confirmation (real app.js callback)', async () => {
-                const tasks = [
-                    createTaskWithDateTime({
-                        description: 'Task 1',
-                        startTime: '09:00',
-                        duration: 60
-                    })
-                ];
+                const tasks = [scheduledTask('Task 1', '09:00', 60)];
 
                 await setupAppWithTasks(tasks);
 
@@ -1383,13 +1240,7 @@ describe('App.js Callback Functions', () => {
 
         describe('onDeleteTask edge cases', () => {
             test('should handle deleting non-existent task index (real app.js callback)', async () => {
-                const tasks = [
-                    createTaskWithDateTime({
-                        description: 'Task 1',
-                        startTime: '09:00',
-                        duration: 60
-                    })
-                ];
+                const tasks = [scheduledTask('Task 1', '09:00', 60)];
 
                 await setupAppWithTasks(tasks);
                 updateTaskState([]); // Set empty tasks to trigger the missing task branch
@@ -1414,14 +1265,7 @@ describe('App.js Callback Functions', () => {
 
         describe('onSaveTaskEdit branch coverage', () => {
             test('should handle user denying reschedule during task update (real app.js callback)', async () => {
-                const tasks = [
-                    createTaskWithDateTime({
-                        description: 'Task 1',
-                        startTime: '09:00',
-                        duration: 60,
-                        editing: true
-                    })
-                ];
+                const tasks = [scheduledTask('Task 1', '09:00', 60, { editing: true })];
 
                 await setupAppWithTasks(tasks);
 
@@ -1486,14 +1330,7 @@ describe('App.js Callback Functions', () => {
             });
 
             test('should handle update task failure', async () => {
-                const tasks = [
-                    createTaskWithDateTime({
-                        description: 'Task 1',
-                        startTime: '09:00',
-                        duration: 60,
-                        editing: true
-                    })
-                ];
+                const tasks = [scheduledTask('Task 1', '09:00', 60, { editing: true })];
 
                 await setupAppWithTasks(tasks);
 
@@ -1546,32 +1383,7 @@ describe('App.js Callback Functions', () => {
                     reschedulePlan: []
                 });
 
-                // Fill out and submit the main task form
-                const taskForm = getTaskFormElement();
-                if (taskForm) {
-                    const descInput = /** @type {HTMLInputElement} */ (
-                        taskForm.querySelector('input[name="description"]')
-                    );
-                    const startTimeInput = /** @type {HTMLInputElement} */ (
-                        taskForm.querySelector('input[name="start-time"]')
-                    );
-                    const durationHoursInput = /** @type {HTMLInputElement} */ (
-                        taskForm.querySelector('input[name="duration-hours"]')
-                    );
-                    const durationMinutesInput = /** @type {HTMLInputElement} */ (
-                        taskForm.querySelector('input[name="duration-minutes"]')
-                    );
-
-                    if (descInput) descInput.value = 'New Task';
-                    if (startTimeInput) startTimeInput.value = '09:00';
-                    if (durationHoursInput) durationHoursInput.value = '1';
-                    if (durationMinutesInput) durationMinutesInput.value = '0';
-
-                    taskForm.dispatchEvent(
-                        new Event('submit', { bubbles: true, cancelable: true })
-                    );
-                    await new Promise((resolve) => setTimeout(resolve, 10));
-                }
+                await addTaskDOM('New Task', '09:00', '1', '0');
 
                 expect(confirmSpy).toHaveBeenCalled();
                 expect(alertSpy).toHaveBeenCalledWith(
@@ -1591,75 +1403,23 @@ describe('App.js Callback Functions', () => {
                     reason: 'Add failed'
                 });
 
-                // Submit the task form with valid data
-                const taskForm = getTaskFormElement();
-                if (taskForm) {
-                    const descInput = /** @type {HTMLInputElement} */ (
-                        taskForm.querySelector('input[name="description"]')
-                    );
-                    const startTimeInput = /** @type {HTMLInputElement} */ (
-                        taskForm.querySelector('input[name="start-time"]')
-                    );
-                    const durationHoursInput = /** @type {HTMLInputElement} */ (
-                        taskForm.querySelector('input[name="duration-hours"]')
-                    );
-                    const durationMinutesInput = /** @type {HTMLInputElement} */ (
-                        taskForm.querySelector('input[name="duration-minutes"]')
-                    );
-
-                    if (descInput) descInput.value = 'New Task';
-                    if (startTimeInput) startTimeInput.value = '09:00';
-                    if (durationHoursInput) durationHoursInput.value = '1';
-                    if (durationMinutesInput) durationMinutesInput.value = '0';
-
-                    taskForm.dispatchEvent(
-                        new Event('submit', { bubbles: true, cancelable: true })
-                    );
-                    await new Promise((resolve) => setTimeout(resolve, 10));
-                }
+                await addTaskDOM('New Task', '09:00', '1', '0');
 
                 expect(alertSpy).toHaveBeenCalledWith('Alert: Add failed');
             });
         });
 
         describe('ENTER key submits task form', () => {
-            test('pressing ENTER in start-time input should submit the form', async () => {
-                await setupAppWithTasks([]);
-
-                mockPutTasks.mockClear();
-                let formSubmitted = false;
-
-                // Spy on addTask to detect form submission
-                const addTaskSpy = jest
-                    .spyOn(require('../public/js/tasks/manager.js'), 'addTask')
-                    .mockImplementation(() => {
-                        formSubmitted = true;
-                        return { success: true, task: {} };
-                    });
-
-                const taskForm = getTaskFormElement();
-                if (taskForm) {
-                    const descInput = /** @type {HTMLInputElement} */ (
-                        taskForm.querySelector('input[name="description"]')
-                    );
-                    const startTimeInput = /** @type {HTMLInputElement} */ (
-                        taskForm.querySelector('input[name="start-time"]')
-                    );
-                    const durationHoursInput = /** @type {HTMLInputElement} */ (
-                        taskForm.querySelector('input[name="duration-hours"]')
-                    );
-                    const durationMinutesInput = /** @type {HTMLInputElement} */ (
-                        taskForm.querySelector('input[name="duration-minutes"]')
-                    );
-
-                    if (descInput) descInput.value = 'Test Task';
-                    if (startTimeInput) startTimeInput.value = '09:00';
-                    if (durationHoursInput) durationHoursInput.value = '1';
-                    if (durationMinutesInput) durationMinutesInput.value = '0';
-
-                    // Press ENTER in the start-time input
-                    if (startTimeInput) {
-                        startTimeInput.dispatchEvent(
+            test.each(['start-time', 'duration-hours'])(
+                'pressing ENTER in %s input should submit the form',
+                async (field) => {
+                    await setupAppWithTasks([]);
+                    const add = jest
+                        .spyOn(require('../public/js/tasks/manager.js'), 'addTask')
+                        .mockReturnValue({ success: true, task: {} });
+                    try {
+                        const form = fillTaskForm('Test Task', '09:00', '1', '0');
+                        form.elements.namedItem(field).dispatchEvent(
                             new KeyboardEvent('keydown', {
                                 key: 'Enter',
                                 code: 'Enter',
@@ -1667,64 +1427,13 @@ describe('App.js Callback Functions', () => {
                                 cancelable: true
                             })
                         );
-                        await new Promise((resolve) => setTimeout(resolve, 10));
+                        await new Promise((resolve) => setTimeout(resolve, 0));
+                        expect(add).toHaveBeenCalledTimes(1);
+                    } finally {
+                        add.mockRestore();
                     }
                 }
-
-                expect(formSubmitted).toBe(true);
-                addTaskSpy.mockRestore();
-            });
-
-            test('pressing ENTER in duration-hours input should submit the form', async () => {
-                await setupAppWithTasks([]);
-
-                mockPutTasks.mockClear();
-                let formSubmitted = false;
-
-                const addTaskSpy = jest
-                    .spyOn(require('../public/js/tasks/manager.js'), 'addTask')
-                    .mockImplementation(() => {
-                        formSubmitted = true;
-                        return { success: true, task: {} };
-                    });
-
-                const taskForm = getTaskFormElement();
-                if (taskForm) {
-                    const descInput = /** @type {HTMLInputElement} */ (
-                        taskForm.querySelector('input[name="description"]')
-                    );
-                    const startTimeInput = /** @type {HTMLInputElement} */ (
-                        taskForm.querySelector('input[name="start-time"]')
-                    );
-                    const durationHoursInput = /** @type {HTMLInputElement} */ (
-                        taskForm.querySelector('input[name="duration-hours"]')
-                    );
-                    const durationMinutesInput = /** @type {HTMLInputElement} */ (
-                        taskForm.querySelector('input[name="duration-minutes"]')
-                    );
-
-                    if (descInput) descInput.value = 'Test Task';
-                    if (startTimeInput) startTimeInput.value = '09:00';
-                    if (durationHoursInput) durationHoursInput.value = '1';
-                    if (durationMinutesInput) durationMinutesInput.value = '0';
-
-                    // Press ENTER in the duration-hours input
-                    if (durationHoursInput) {
-                        durationHoursInput.dispatchEvent(
-                            new KeyboardEvent('keydown', {
-                                key: 'Enter',
-                                code: 'Enter',
-                                bubbles: true,
-                                cancelable: true
-                            })
-                        );
-                        await new Promise((resolve) => setTimeout(resolve, 10));
-                    }
-                }
-
-                expect(formSubmitted).toBe(true);
-                addTaskSpy.mockRestore();
-            });
+            );
         });
 
         describe('onDeleteAllTasks branch coverage', () => {
@@ -1754,13 +1463,7 @@ describe('App.js Callback Functions', () => {
             });
 
             test('should handle user denying delete all confirmation', async () => {
-                const tasks = [
-                    createTaskWithDateTime({
-                        description: 'Task 1',
-                        startTime: '09:00',
-                        duration: 60
-                    })
-                ];
+                const tasks = [scheduledTask('Task 1', '09:00', 60)];
 
                 await setupAppWithTasks(tasks);
 
@@ -1781,13 +1484,7 @@ describe('App.js Callback Functions', () => {
             });
 
             test('should handle delete all failure with error', async () => {
-                const tasks = [
-                    createTaskWithDateTime({
-                        description: 'Task 1',
-                        startTime: '09:00',
-                        duration: 60
-                    })
-                ];
+                const tasks = [scheduledTask('Task 1', '09:00', 60)];
 
                 await setupAppWithTasks(tasks);
 
@@ -1817,13 +1514,7 @@ describe('App.js Callback Functions', () => {
             });
 
             test('should force updateStartTimeField after clearing schedule', async () => {
-                const tasks = [
-                    createTaskWithDateTime({
-                        description: 'Task 1',
-                        startTime: '09:00',
-                        duration: 60
-                    })
-                ];
+                const tasks = [scheduledTask('Task 1', '09:00', 60)];
 
                 await setupAppWithTasks(tasks);
 
@@ -1839,12 +1530,7 @@ describe('App.js Callback Functions', () => {
                     });
 
                 mockPutTasks.mockClear();
-                const startTimeInput = document.querySelector(
-                    '#task-form input[name="start-time"]'
-                );
-                if (startTimeInput instanceof HTMLInputElement) {
-                    startTimeInput.value = '15:33';
-                }
+                const startTimeInput = enterStartTimeDraft();
 
                 const clearScheduleButton = document.getElementById('clear-schedule-button');
                 if (clearScheduleButton) {
@@ -1856,10 +1542,8 @@ describe('App.js Callback Functions', () => {
                     "Confirmation: Are you sure you want to clear all tasks from Today's Schedule? Unscheduled tasks will not be affected."
                 );
                 expect(executeDeleteSpy).toHaveBeenCalledTimes(1);
-                if (startTimeInput instanceof HTMLInputElement) {
-                    expect(startTimeInput.value).toBe(getSuggestedStartTime());
-                    expect(startTimeInput.value).not.toBe('15:33');
-                }
+                expect(startTimeInput.value).toBe(getSuggestedStartTime());
+                expect(startTimeInput.value).not.toBe('15:33');
 
                 executeDeleteSpy.mockRestore();
             });
@@ -1876,27 +1560,6 @@ describe('App.js Callback Functions', () => {
                 ).mockReturnValue(false);
 
                 // Click somewhere that's not a delete button to trigger global click
-                const taskList = document.getElementById('task-list');
-                if (taskList) {
-                    taskList.dispatchEvent(new Event('click', { bubbles: true }));
-                    await new Promise((resolve) => setTimeout(resolve, 10));
-                }
-            });
-
-            test('should handle resetAllEditingFlags returning false', async () => {
-                await setupAppWithTasks([]);
-
-                // Mock both functions to return false
-                jest.spyOn(
-                    require('../public/js/tasks/manager.js'),
-                    'resetAllConfirmingDeleteFlags'
-                ).mockReturnValue(false);
-                jest.spyOn(
-                    require('../public/js/tasks/manager.js'),
-                    'resetAllEditingFlags'
-                ).mockReturnValue(false);
-
-                // Click somewhere that triggers both reset calls
                 const taskList = document.getElementById('task-list');
                 if (taskList) {
                     taskList.dispatchEvent(new Event('click', { bubbles: true }));
@@ -1945,13 +1608,7 @@ describe('App.js Callback Functions', () => {
                     taskList.remove();
                 }
 
-                const tasks = [
-                    createTaskWithDateTime({
-                        description: 'Test Task',
-                        startTime: '09:00',
-                        duration: 60
-                    })
-                ];
+                const tasks = [scheduledTask('Test Task', '09:00', 60)];
 
                 // Update task state and render with missing DOM elements
                 updateTaskState(tasks);
@@ -1981,20 +1638,8 @@ describe('App.js Callback Functions', () => {
 
         describe('non-local task refreshes', () => {
             test('should refresh tasks from storage after sync completes', async () => {
-                const initialTasks = [
-                    createTaskWithDateTime({
-                        description: 'Local Task',
-                        startTime: '09:00',
-                        duration: 60
-                    })
-                ];
-                const syncedTasks = [
-                    createTaskWithDateTime({
-                        description: 'Synced Task',
-                        startTime: '10:00',
-                        duration: 30
-                    })
-                ];
+                const initialTasks = [scheduledTask('Local Task', '09:00', 60)];
+                const syncedTasks = [scheduledTask('Synced Task', '10:00', 30)];
 
                 await setupAppWithTasks(initialTasks);
 
@@ -2014,13 +1659,7 @@ describe('App.js Callback Functions', () => {
             });
 
             test('should re-sync the timer ui when a running timer changes after sync completes', async () => {
-                const initialTasks = [
-                    createTaskWithDateTime({
-                        description: 'Local Task',
-                        startTime: '09:00',
-                        duration: 60
-                    })
-                ];
+                const initialTasks = [scheduledTask('Local Task', '09:00', 60)];
 
                 mockLoadConfig.mockResolvedValue({ activitiesEnabled: true });
                 await setupAppWithTasks(initialTasks);
@@ -2049,20 +1688,8 @@ describe('App.js Callback Functions', () => {
             });
 
             test('should refresh tasks from storage when the tab becomes visible again', async () => {
-                const initialTasks = [
-                    createTaskWithDateTime({
-                        description: 'Initial Task',
-                        startTime: '09:00',
-                        duration: 60
-                    })
-                ];
-                const refreshedTasks = [
-                    createTaskWithDateTime({
-                        description: 'Visible Task',
-                        startTime: '11:00',
-                        duration: 45
-                    })
-                ];
+                const initialTasks = [scheduledTask('Initial Task', '09:00', 60)];
+                const refreshedTasks = [scheduledTask('Visible Task', '11:00', 45)];
 
                 await setupAppWithTasks(initialTasks);
 
@@ -2080,13 +1707,7 @@ describe('App.js Callback Functions', () => {
             });
 
             test('should trigger remote sync when the window regains focus', async () => {
-                const initialTasks = [
-                    createTaskWithDateTime({
-                        description: 'Initial Task',
-                        startTime: '09:00',
-                        duration: 60
-                    })
-                ];
+                const initialTasks = [scheduledTask('Initial Task', '09:00', 60)];
                 await setupAppWithTasks(initialTasks);
 
                 mockTriggerSync.mockClear();
@@ -2098,13 +1719,7 @@ describe('App.js Callback Functions', () => {
             });
 
             test('should trigger manual sync when clicking the sync status button', async () => {
-                const initialTasks = [
-                    createTaskWithDateTime({
-                        description: 'Initial Task',
-                        startTime: '09:00',
-                        duration: 60
-                    })
-                ];
+                const initialTasks = [scheduledTask('Initial Task', '09:00', 60)];
 
                 await setupAppWithTasks(initialTasks);
 
@@ -2118,20 +1733,8 @@ describe('App.js Callback Functions', () => {
             });
 
             test('should dedupe overlapping visibility-triggered refreshes', async () => {
-                const initialTasks = [
-                    createTaskWithDateTime({
-                        description: 'Initial Task',
-                        startTime: '09:00',
-                        duration: 60
-                    })
-                ];
-                const refreshedTasks = [
-                    createTaskWithDateTime({
-                        description: 'Deduped Task',
-                        startTime: '13:00',
-                        duration: 30
-                    })
-                ];
+                const initialTasks = [scheduledTask('Initial Task', '09:00', 60)];
+                const refreshedTasks = [scheduledTask('Deduped Task', '13:00', 30)];
 
                 await setupAppWithTasks(initialTasks);
 
@@ -2170,20 +1773,12 @@ describe('App.js Callback Functions', () => {
                     .mockImplementationOnce(() => unsubscribeSecond);
 
                 mockLoadTasksFromStorage.mockReturnValue([
-                    createTaskWithDateTime({
-                        description: 'Room One Task',
-                        startTime: '09:00',
-                        duration: 60
-                    })
+                    scheduledTask('Room One Task', '09:00', 60)
                 ]);
                 await setupIntegrationTestEnvironment(startApp);
 
                 mockLoadTasksFromStorage.mockReturnValue([
-                    createTaskWithDateTime({
-                        description: 'Room Two Task',
-                        startTime: '10:00',
-                        duration: 60
-                    })
+                    scheduledTask('Room Two Task', '10:00', 60)
                 ]);
                 localStorage.setItem('fortudo-active-room', 'test-room-2');
                 await startApp();
@@ -2194,13 +1789,7 @@ describe('App.js Callback Functions', () => {
             });
 
             test('should log and keep the current UI when visibility refresh fails', async () => {
-                const initialTasks = [
-                    createTaskWithDateTime({
-                        description: 'Still Visible Task',
-                        startTime: '09:00',
-                        duration: 60
-                    })
-                ];
+                const initialTasks = [scheduledTask('Still Visible Task', '09:00', 60)];
 
                 await setupAppWithTasks(initialTasks);
 
@@ -2241,16 +1830,8 @@ describe('App.js Callback Functions', () => {
 
             test('should force update start time field after confirming late task completion', async () => {
                 const tasks = [
-                    createTaskWithDateTime({
-                        description: 'Task 1',
-                        startTime: '09:00',
-                        duration: 60
-                    }),
-                    createTaskWithDateTime({
-                        description: 'Task 2',
-                        startTime: '10:00',
-                        duration: 30
-                    })
+                    scheduledTask('Task 1', '09:00', 60),
+                    scheduledTask('Task 2', '10:00', 30)
                 ];
 
                 await setupAppWithTasks(tasks);
@@ -2280,12 +1861,7 @@ describe('App.js Callback Functions', () => {
                 }
 
                 updateStartTimeFieldSpy.mockClear();
-                const startTimeInput = document.querySelector(
-                    '#task-form input[name="start-time"]'
-                );
-                if (startTimeInput instanceof HTMLInputElement) {
-                    startTimeInput.value = '15:33';
-                }
+                const startTimeInput = enterStartTimeDraft();
 
                 // Click the checkbox to complete the task
                 const checkbox = document.querySelector('.checkbox');
@@ -2296,10 +1872,8 @@ describe('App.js Callback Functions', () => {
 
                 expect(confirmSpy).toHaveBeenCalled();
                 expect(confirmCompleteLate).toHaveBeenCalledWith(0, '10:15', 75);
-                if (startTimeInput instanceof HTMLInputElement) {
-                    expect(startTimeInput.value).toBe(getSuggestedStartTime());
-                    expect(startTimeInput.value).not.toBe('15:33');
-                }
+                expect(startTimeInput.value).toBe(getSuggestedStartTime());
+                expect(startTimeInput.value).not.toBe('15:33');
 
                 completeTaskSpy.mockRestore();
                 confirmCompleteLate.mockRestore();
@@ -2307,16 +1881,8 @@ describe('App.js Callback Functions', () => {
 
             test('should force update start time field after successful task deletion', async () => {
                 const tasks = [
-                    createTaskWithDateTime({
-                        description: 'Task 1',
-                        startTime: '09:00',
-                        duration: 60
-                    }),
-                    createTaskWithDateTime({
-                        description: 'Task 2',
-                        startTime: '10:00',
-                        duration: 30
-                    })
+                    scheduledTask('Task 1', '09:00', 60),
+                    scheduledTask('Task 2', '10:00', 30)
                 ];
 
                 await setupAppWithTasks(tasks);
@@ -2327,12 +1893,7 @@ describe('App.js Callback Functions', () => {
                     .mockReturnValueOnce({ success: true });
 
                 updateStartTimeFieldSpy.mockClear();
-                const startTimeInput = document.querySelector(
-                    '#task-form input[name="start-time"]'
-                );
-                if (startTimeInput instanceof HTMLInputElement) {
-                    startTimeInput.value = '15:33';
-                }
+                const startTimeInput = enterStartTimeDraft();
 
                 // Confirm and delete the task through the stable two-tap handler.
                 const deleteButtons = document.querySelectorAll('.btn-delete');
@@ -2344,26 +1905,16 @@ describe('App.js Callback Functions', () => {
                 }
 
                 expect(deleteTaskSpy).toHaveBeenCalledTimes(2);
-                if (startTimeInput instanceof HTMLInputElement) {
-                    expect(startTimeInput.value).toBe(getSuggestedStartTime());
-                    expect(startTimeInput.value).not.toBe('15:33');
-                }
+                expect(startTimeInput.value).toBe(getSuggestedStartTime());
+                expect(startTimeInput.value).not.toBe('15:33');
 
                 deleteTaskSpy.mockRestore();
             });
 
             test('should force update start time field after confirming task update with rescheduling', async () => {
                 const tasks = [
-                    createTaskWithDateTime({
-                        description: 'Task 1',
-                        startTime: '09:00',
-                        duration: 60
-                    }),
-                    createTaskWithDateTime({
-                        description: 'Task 2',
-                        startTime: '10:00',
-                        duration: 30
-                    })
+                    scheduledTask('Task 1', '09:00', 60),
+                    scheduledTask('Task 2', '10:00', 30)
                 ];
 
                 await setupAppWithTasks(tasks);
@@ -2409,12 +1960,7 @@ describe('App.js Callback Functions', () => {
                     });
 
                 updateStartTimeFieldSpy.mockClear();
-                const startTimeInput = document.querySelector(
-                    '#task-form input[name="start-time"]'
-                );
-                if (startTimeInput instanceof HTMLInputElement) {
-                    startTimeInput.value = '15:33';
-                }
+                const startTimeInput = enterStartTimeDraft();
 
                 // Start editing the first task
                 const editButtons = document.querySelectorAll('.btn-edit');
@@ -2434,23 +1980,15 @@ describe('App.js Callback Functions', () => {
 
                 expect(confirmSpy).toHaveBeenCalled();
                 expect(confirmUpdateTaskAndReschedule).toHaveBeenCalled();
-                if (startTimeInput instanceof HTMLInputElement) {
-                    expect(startTimeInput.value).toBe(getSuggestedStartTime());
-                    expect(startTimeInput.value).not.toBe('15:33');
-                }
+                expect(startTimeInput.value).toBe(getSuggestedStartTime());
+                expect(startTimeInput.value).not.toBe('15:33');
 
                 updateTaskSpy.mockRestore();
                 confirmUpdateTaskAndReschedule.mockRestore();
             });
 
             test('should force update start time field after confirming task addition with rescheduling', async () => {
-                const tasks = [
-                    createTaskWithDateTime({
-                        description: 'Task 1',
-                        startTime: '09:00',
-                        duration: 60
-                    })
-                ];
+                const tasks = [scheduledTask('Task 1', '09:00', 60)];
 
                 await setupAppWithTasks(tasks);
 
@@ -2485,58 +2023,21 @@ describe('App.js Callback Functions', () => {
                     });
 
                 updateStartTimeFieldSpy.mockClear();
-                const startTimeInput = document.querySelector(
-                    '#task-form input[name="start-time"]'
-                );
-                if (startTimeInput instanceof HTMLInputElement) {
-                    startTimeInput.value = '15:33';
-                }
+                const startTimeInput = enterStartTimeDraft();
 
-                // Submit the main task form
-                const taskForm = getTaskFormElement();
-                if (taskForm) {
-                    // Fill out the form
-                    const descInput = taskForm.querySelector('input[name="description"]');
-                    const startTimeInput = taskForm.querySelector('input[name="start-time"]');
-                    const durationHoursInput = taskForm.querySelector(
-                        'input[name="duration-hours"]'
-                    );
-                    const durationMinutesInput = taskForm.querySelector(
-                        'input[name="duration-minutes"]'
-                    );
-
-                    if (descInput instanceof HTMLInputElement) descInput.value = 'New Task';
-                    if (startTimeInput instanceof HTMLInputElement) startTimeInput.value = '09:30';
-                    if (durationHoursInput instanceof HTMLInputElement)
-                        durationHoursInput.value = '1';
-                    if (durationMinutesInput instanceof HTMLInputElement)
-                        durationMinutesInput.value = '0';
-
-                    taskForm.dispatchEvent(
-                        new Event('submit', { bubbles: true, cancelable: true })
-                    );
-                    await new Promise((resolve) => setTimeout(resolve, 10));
-                }
+                await addTaskDOM('New Task', '09:30', '1', '0');
 
                 expect(confirmSpy).toHaveBeenCalled();
                 expect(confirmAddTaskAndReschedule).toHaveBeenCalled();
-                if (startTimeInput instanceof HTMLInputElement) {
-                    expect(startTimeInput.value).toBe(getSuggestedStartTime());
-                    expect(startTimeInput.value).not.toBe('15:33');
-                }
+                expect(startTimeInput.value).toBe(getSuggestedStartTime());
+                expect(startTimeInput.value).not.toBe('15:33');
 
                 addTaskSpy.mockRestore();
                 confirmAddTaskAndReschedule.mockRestore();
             });
 
             test('should not force update start time field when user denies rescheduling', async () => {
-                const tasks = [
-                    createTaskWithDateTime({
-                        description: 'Task 1',
-                        startTime: '09:00',
-                        duration: 60
-                    })
-                ];
+                const tasks = [scheduledTask('Task 1', '09:00', 60)];
 
                 await setupAppWithTasks(tasks);
 
@@ -2561,31 +2062,7 @@ describe('App.js Callback Functions', () => {
 
                 updateStartTimeFieldSpy.mockClear();
 
-                // Submit the main task form
-                const taskForm = getTaskFormElement();
-                if (taskForm) {
-                    // Fill out the form
-                    const descInput = taskForm.querySelector('input[name="description"]');
-                    const startTimeInput = taskForm.querySelector('input[name="start-time"]');
-                    const durationHoursInput = taskForm.querySelector(
-                        'input[name="duration-hours"]'
-                    );
-                    const durationMinutesInput = taskForm.querySelector(
-                        'input[name="duration-minutes"]'
-                    );
-
-                    if (descInput instanceof HTMLInputElement) descInput.value = 'New Task';
-                    if (startTimeInput instanceof HTMLInputElement) startTimeInput.value = '09:30';
-                    if (durationHoursInput instanceof HTMLInputElement)
-                        durationHoursInput.value = '1';
-                    if (durationMinutesInput instanceof HTMLInputElement)
-                        durationMinutesInput.value = '0';
-
-                    taskForm.dispatchEvent(
-                        new Event('submit', { bubbles: true, cancelable: true })
-                    );
-                    await new Promise((resolve) => setTimeout(resolve, 10));
-                }
+                await addTaskDOM('New Task', '09:30', '1', '0');
 
                 expect(confirmSpy).toHaveBeenCalled();
                 expect(alertSpy).toHaveBeenCalledWith(

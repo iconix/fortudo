@@ -29,103 +29,72 @@ function resolveActivityPayload(activityDataOrForm) {
         : extractActivityFormData(activityDataOrForm);
 }
 
+async function reportActivityWrite(write, onSuccess, successMessage, failureMessage) {
+    let result;
+    try {
+        result = await write();
+    } catch {
+        result = { success: false };
+    }
+    if (!result.success) {
+        const reason = result.reason || failureMessage;
+        showAlert(reason, 'sky');
+        return { success: false, reason };
+    }
+    onSuccess({ activity: result.activity });
+    showToast(successMessage, { theme: 'sky' });
+    return result;
+}
+
 export async function handleAddActivity(activityDataOrForm) {
-    const activityData = resolveActivityPayload(activityDataOrForm);
-    if (!activityData) {
-        return;
-    }
-
-    let result;
-    try {
-        if (consumeActivitySmokeFailure('manual-add')) {
-            throw new Error('Smoke forced manual activity add failure.');
-        }
-        result = await addActivity(activityData);
-    } catch {
-        showAlert('Could not log activity.', 'sky');
-        return { success: false, reason: 'Could not log activity.' };
-    }
-
-    if (!result.success) {
-        showAlert(result.reason || 'Could not log activity.', 'sky');
-        return {
-            success: false,
-            reason: result.reason || 'Could not log activity.'
-        };
-    }
-
-    onActivityCreated({ activity: result.activity });
-    showToast('Activity logged.', { theme: 'sky' });
-    return result;
+    const data = resolveActivityPayload(activityDataOrForm);
+    if (!data) return;
+    return reportActivityWrite(
+        () => {
+            if (consumeActivitySmokeFailure('manual-add'))
+                throw new Error('Smoke forced manual activity add failure.');
+            return addActivity(data);
+        },
+        onActivityCreated,
+        'Activity logged.',
+        'Could not log activity.'
+    );
 }
 
-export async function handleEditActivity(activityId, updatesOrForm) {
+export async function handleSaveActivityEdit(activityId, updatesOrForm) {
     const updates = resolveActivityPayload(updatesOrForm);
-    if (!updates) {
-        return;
-    }
-
-    let result;
-    try {
-        result = await editActivity(activityId, updates);
-    } catch {
-        showAlert('Could not update activity.', 'sky');
-        return { success: false, reason: 'Could not update activity.' };
-    }
-
-    if (!result.success) {
-        showAlert(result.reason || 'Could not update activity.', 'sky');
-        return {
-            success: false,
-            reason: result.reason || 'Could not update activity.'
-        };
-    }
-
-    onActivityEdited({ activity: result.activity });
-    showToast('Activity updated.', { theme: 'sky' });
-    return result;
+    if (!updates) return;
+    return reportActivityWrite(
+        () => editActivity(activityId, updates),
+        onActivityEdited,
+        'Activity updated.',
+        'Could not update activity.'
+    );
 }
 
-export async function handleSaveActivityEdit(activityId, formElement) {
-    return handleEditActivity(activityId, formElement);
+export function handleDeleteActivity(activityId) {
+    return reportActivityWrite(
+        () => removeActivity(activityId),
+        onActivityDeleted,
+        'Activity deleted.',
+        'Could not delete activity.'
+    );
 }
 
-export async function handleDeleteActivity(activityId) {
-    let result;
-    try {
-        result = await removeActivity(activityId);
-    } catch {
-        showAlert('Could not delete activity.', 'sky');
-        return { success: false, reason: 'Could not delete activity.' };
-    }
-
-    if (!result.success) {
-        showAlert(result.reason || 'Could not delete activity.', 'sky');
-        return {
-            success: false,
-            reason: result.reason || 'Could not delete activity.'
-        };
-    }
-
-    onActivityDeleted({ activity: result.activity });
-    showToast('Activity deleted.', { theme: 'sky' });
-    return result;
+function timerIdentity(timer) {
+    return timer ? `${timer.id || ''}|${timer.startDateTime || ''}` : null;
 }
 
 export async function handleStartTimer(timerData) {
     const requestedTransitionDateTime = new Date().toISOString();
     const requestedTimer = getRunningActivity();
-    const requestedTimerIdentity = requestedTimer
-        ? `${requestedTimer.id || ''}|${requestedTimer.startDateTime || ''}`
-        : null;
+    const requestedTimerIdentity = timerIdentity(requestedTimer);
     let queuedDuringPreparation = false;
     try {
         const result = await runTimerTransitionWhenReady(async (storageOptions) => {
             queuedDuringPreparation = storageOptions.allowDuringPreparation;
             const currentTimer = getRunningActivity();
-            const currentTimerIdentity = currentTimer
-                ? `${currentTimer.id || ''}|${currentTimer.startDateTime || ''}`
-                : null;
+            const currentTimerIdentity = timerIdentity(currentTimer);
             const previouslyRunningTimerWasStopped =
                 requestedTimerIdentity !== null && currentTimerIdentity === null;
             if (
@@ -174,9 +143,7 @@ export async function handleStartTimer(timerData) {
 export async function handleStopTimer() {
     const requestedEndDateTime = new Date().toISOString();
     const requestedTimer = getRunningActivity();
-    const requestedTimerIdentity = requestedTimer
-        ? `${requestedTimer.id || ''}|${requestedTimer.startDateTime || ''}`
-        : null;
+    const requestedTimerIdentity = timerIdentity(requestedTimer);
     let result;
     try {
         result = await runTimerStopWhenReady(async (storageOptions) => {
@@ -184,9 +151,7 @@ export async function handleStopTimer() {
             if (!currentTimer && requestedTimerIdentity) {
                 return { success: true, activity: null, alreadyStopped: true };
             }
-            const currentTimerIdentity = currentTimer
-                ? `${currentTimer.id || ''}|${currentTimer.startDateTime || ''}`
-                : null;
+            const currentTimerIdentity = timerIdentity(currentTimer);
             if (currentTimerIdentity !== requestedTimerIdentity) {
                 return { success: false, timerChanged: true };
             }
@@ -220,13 +185,4 @@ export async function handleStopTimer() {
     }
     showToast('Timer stopped.', { theme: 'sky' });
     return result;
-}
-
-export function createActivityCallbacks() {
-    return {
-        onAddActivity: handleAddActivity,
-        onEditActivity: handleEditActivity,
-        onDeleteActivity: handleDeleteActivity,
-        onSaveActivityEdit: handleSaveActivityEdit
-    };
 }
