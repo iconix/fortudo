@@ -1081,7 +1081,7 @@ describe('Task Management Functions (task-manager.js)', () => {
                 unscheduledTaskId: unscheduledTask.id,
                 scheduledTaskData: {
                     description: 'Unscheduled Contract Task',
-                    startTime: '09:30',
+                    startDateTime: timeToDateTime('09:30'),
                     duration: 45,
                     taskType: 'scheduled',
                     category: 'work/deep'

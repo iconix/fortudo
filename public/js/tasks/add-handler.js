@@ -49,6 +49,7 @@ export async function handleAddTaskProcess(formElement, initialTaskData, options
                     {
                         ...initialTaskData,
                         id: operationResult.taskObjectToAdd?.id,
+                        startDateTime: operationResult.taskObjectToAdd?.startDateTime,
                         _skipAdjustCheck: true
                     },
                     false
@@ -63,6 +64,7 @@ export async function handleAddTaskProcess(formElement, initialTaskData, options
                 {
                     ...initialTaskData,
                     id: operationResult.taskObjectToAdd?.id,
+                    startDateTime: operationResult.taskObjectToAdd?.startDateTime,
                     _skipAdjustCheck: true
                 },
                 false
@@ -92,6 +94,7 @@ export async function handleAddTaskProcess(formElement, initialTaskData, options
                     {
                         ...initialTaskData,
                         id: operationResult.taskObjectToAdd?.id,
+                        startDateTime: operationResult.taskObjectToAdd?.startDateTime,
                         _skipCompletedCheck: true
                     },
                     false

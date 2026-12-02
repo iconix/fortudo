@@ -230,8 +230,7 @@ const createTaskObject = (taskData) => {
 
     let finalTask;
     if (baseTask.type === 'scheduled') {
-        const today = extractDateFromDateTime(new Date());
-        const startDateTime = timeToDateTime(taskData.startTime, today);
+        const startDateTime = taskData.startDateTime ?? timeToDateTime(taskData.startTime);
         finalTask = {
             ...baseTask,
             startDateTime,
@@ -368,7 +367,7 @@ function convertScheduledTaskToUnscheduled(task) {
     };
 }
 
-function convertUnscheduledTaskToScheduled(task, startTime, duration) {
+function convertUnscheduledTaskToScheduled(task, startDateTime, duration) {
     const {
         priority: _priority,
         estDuration,
@@ -378,8 +377,6 @@ function convertUnscheduledTaskToScheduled(task, startTime, duration) {
         manualOrder: _manualOrder,
         ...remainingTask
     } = task;
-    const today = extractDateFromDateTime(new Date());
-    const startDateTime = timeToDateTime(startTime, today);
     const scheduledDuration = duration || estDuration;
     return {
         ...remainingTask,
@@ -615,6 +612,13 @@ export function getSuggestedStartTime() {
         return latestTaskEndTime || currentTimeRounded;
     }
 }
+function shiftedStartLabel(requestedStart, adjustedStart) {
+    const adjusted = new Date(adjustedStart);
+    const time = extractTimeFromDateTime(adjusted);
+    const date = extractDateFromDateTime(adjusted);
+    return date === extractDateFromDateTime(new Date(requestedStart)) ? time : `${time} on ${date}`;
+}
+
 function createOverlapConfirmation(operation, data, reason) {
     const targetId = data.updatedTaskObject?.id ?? data.proposedTask?.id;
     const review = {
@@ -706,6 +710,7 @@ export async function addTask(taskData, isResubmissionAfterShiftConfirm = false,
                         resubmissionTaskData: {
                             ...taskData,
                             id: taskAfterLockedCheck.id,
+                            startDateTime: taskAfterLockedCheck.startDateTime,
                             startTime: extractTimeFromDateTime(
                                 new Date(taskAfterLockedCheck.startDateTime)
                             ),
@@ -715,9 +720,7 @@ export async function addTask(taskData, isResubmissionAfterShiftConfirm = false,
                 },
                 `The task "${originalRequestedTimeTask.description}" would overlap a locked task if scheduled at ${extractTimeFromDateTime(
                     new Date(originalRequestedTimeTask.startDateTime)
-                )}, as requested. Schedule it at ${extractTimeFromDateTime(
-                    new Date(taskAfterLockedCheck.startDateTime)
-                )} instead?`
+                )}, as requested. Schedule it at ${shiftedStartLabel(originalRequestedTimeTask.startDateTime, taskAfterLockedCheck.startDateTime)} instead?`
             );
         }
     }
@@ -1345,29 +1348,25 @@ export async function rolloverPriorDayScheduledTasks(now = new Date()) {
 }
 
 export function scheduleUnscheduledTask(taskId, startTime, duration) {
-    return placeUnscheduledTask(taskId, startTime, duration, false);
+    return placeUnscheduledTask(taskId, { startTime, duration }, false);
 }
 
 export async function confirmScheduleUnscheduledTask(taskId, scheduledTaskData, review) {
     const changed = checkScheduleReview(review);
     if (changed) return changed;
-    return placeUnscheduledTask(
-        taskId,
-        scheduledTaskData?.startTime,
-        scheduledTaskData?.duration,
-        true
-    );
+    return placeUnscheduledTask(taskId, scheduledTaskData, true);
 }
 
-async function placeUnscheduledTask(taskId, startTime, duration, confirmed) {
+async function placeUnscheduledTask(taskId, draft, confirmed) {
     const index = tasks.findIndex((task) => task.id === taskId && task.type === 'unscheduled');
     if (index === -1) return { success: false, reason: 'Unscheduled task not found.' };
     const source = tasks[index];
-    const proposedTask = convertUnscheduledTaskToScheduled(source, startTime, duration);
+    const startDateTime = draft.startDateTime ?? timeToDateTime(draft.startTime);
+    const proposedTask = convertUnscheduledTaskToScheduled(source, startDateTime, draft.duration);
     const others = tasks.filter((task) => task.type === 'scheduled');
     const scheduledTaskData = {
         description: source.description,
-        startTime,
+        startDateTime,
         duration: proposedTask.duration,
         taskType: 'scheduled',
         category: source.category || null
@@ -1376,14 +1375,20 @@ async function placeUnscheduledTask(taskId, startTime, duration, confirmed) {
     if (!confirmed) {
         const adjusted = checkAndAdjustForLockedTasks(proposedTask, others);
         if (adjusted.startDateTime !== proposedTask.startDateTime) {
-            const adjustedTime = extractTimeFromDateTime(new Date(adjusted.startDateTime));
+            const adjustedTime = shiftedStartLabel(
+                proposedTask.startDateTime,
+                adjusted.startDateTime
+            );
             return createOverlapConfirmation(
                 'NEEDS_SHIFT_DUE_TO_LOCKED',
                 {
                     proposedTask: adjusted,
                     context: {
                         unscheduledTaskId: taskId,
-                        scheduledTaskData: { ...scheduledTaskData, startTime: adjustedTime }
+                        scheduledTaskData: {
+                            ...scheduledTaskData,
+                            startDateTime: adjusted.startDateTime
+                        }
                     }
                 },
                 `Task would overlap a locked task. Schedule at ${adjustedTime} instead?`

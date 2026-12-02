@@ -109,3 +109,65 @@ def test_changed_conflict_stays_put_after_ok(app_server, schedule):
     schedule.locator("#ok-custom-confirm-modal").click()
     expect(schedule.locator("#custom-alert-modal")).to_be_visible()
     assert_schedule(schedule, [["task-b", "10:15"], ["task-d", "10:00"]])
+
+
+@pytest.mark.parametrize("case, expected_start, expected_end", [
+    ("overnight-lock", "2026-07-08T00:15:00.000Z", "2026-07-08T00:30:00.000Z"),
+    ("open-across-midnight", "2026-07-07T23:45:00.000Z", "2026-07-08T00:00:00.000Z"),
+    ("add-after-lock", "2026-07-08T00:15:00.000Z", "2026-07-08T00:30:00.000Z"),
+])
+def test_confirmation_preserves_reviewed_instant(app_server, case, expected_start, expected_end):
+    with sync_playwright() as playwright:
+        browser, context, page = launch_e2e_page(playwright, context_options={"timezone_id": "UTC"})
+        try:
+            page.clock.set_fixed_time("2026-07-07T23:38:00Z")
+            conflict = build_relative_day_scheduled_task_doc(
+                page, doc_id="conflict", description="Existing", day_offset=0,
+                start_hour=23, start_minute=45, duration_minutes=30,
+            )
+            conflict["locked"] = case != "open-across-midnight"
+            source = {
+                "_id": "source", "id": "source", "docType": "task", "type": "unscheduled",
+                "description": "Move me", "status": "incomplete", "priority": "medium",
+                "estDuration": 15,
+            }
+            seed_and_enter_room(page, "approval-midnight", [source, conflict])
+            if case == "add-after-lock":
+                form = page.locator("#task-form")
+                form.locator('[name="description"]').fill("Added")
+                form.locator('[name="start-time"]').fill("23:45")
+                form.locator('[name="duration-minutes"]').fill("15")
+                form.locator('button[type="submit"]').click()
+                description = "Added"
+            else:
+                page.evaluate("""async () => {
+                    const {handleConfirmScheduleTask} = await import('/js/tasks/unscheduled-handlers.js');
+                    window.scheduleFinished = handleConfirmScheduleTask('source', '23:45', 15);
+                }""")
+                description = "Move me"
+            dialog = page.locator("#custom-confirm-modal")
+            expect(dialog).to_be_visible()
+            if case == "open-across-midnight":
+                expect(dialog).to_contain_text("Reschedule")
+                page.clock.set_fixed_time("2026-07-08T00:01:00Z")
+            else:
+                expect(dialog).to_contain_text("00:15 on 2026-07-08")
+            page.locator("#ok-custom-confirm-modal").click()
+            if case != "add-after-lock":
+                page.evaluate("window.scheduleFinished")
+            page.wait_for_function("""async description => {
+                const {loadTasks} = await import('/js/storage.js');
+                return (await loadTasks()).some(t => t.description === description && t.type === 'scheduled');
+            }""", arg=description)
+            actual = page.evaluate("""async description => {
+                const {loadTasks} = await import('/js/storage.js');
+                const {getTaskState} = await import('/js/tasks/manager.js');
+                return [getTaskState(), await loadTasks()].map(tasks => {
+                    const task = tasks.find(t => t.description === description);
+                    return [task.startDateTime, task.endDateTime];
+                });
+            }""", description)
+            assert actual == [[expected_start, expected_end]] * 2
+        finally:
+            context.close()
+            browser.close()
