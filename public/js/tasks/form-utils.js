@@ -9,6 +9,7 @@ import {
     convertTo12HourTime
 } from '../utils.js';
 import { showAlert } from '../modal-manager.js';
+import { scheduleSnapshot } from './schedule-snapshot.js';
 import { checkOverlap } from '../reschedule-engine.js';
 import { getSelectableCategoryOptions } from '../taxonomy/taxonomy-selectors.js';
 import {
@@ -408,6 +409,33 @@ export function formatOverlapWarning(overlaps) {
     return `\u26A0 overlaps "${first.description}" and ${otherCount} other ${otherWord}`;
 }
 
+const reviewedWarnings = new WeakMap();
+
+export function getReviewedOverlap(warning) {
+    return warning?.textContent.trim() ? reviewedWarnings.get(warning) : undefined;
+}
+
+export function renderOverlapWarning(warning, startTime, hours, minutes, tasks, excludeTaskId) {
+    const preview = computeOverlapPreview(startTime, hours, minutes, tasks, excludeTaskId);
+    const message = formatOverlapWarning(preview?.overlaps);
+    if (message) {
+        const snapshot = scheduleSnapshot(tasks);
+        const start = timeToDateTime(startTime);
+        const duration = (Number(hours) || 0) * 60 + (Number(minutes) || 0);
+        reviewedWarnings.set(
+            warning,
+            (proposed, review) =>
+                proposed?.startDateTime === start &&
+                proposed.duration === duration &&
+                review?.schedule === snapshot
+        );
+    } else {
+        reviewedWarnings.delete(warning);
+    }
+    if (warning.textContent !== message) warning.textContent = message;
+    return message;
+}
+
 /**
  * Sets up live overlap warning on form inputs.
  * @param {HTMLInputElement} startTimeInput
@@ -452,16 +480,16 @@ export function setupOverlapWarning(
             return;
         }
 
-        const result = computeOverlapPreview(
-            startTimeInput.value,
-            hoursInput.value,
-            minutesInput.value,
-            getScheduledTasks(),
-            excludeTaskId
-        );
-
-        if (result && result.overlaps.length > 0) {
-            warningElement.textContent = formatOverlapWarning(result.overlaps);
+        if (
+            renderOverlapWarning(
+                warningElement,
+                startTimeInput.value,
+                hoursInput.value,
+                minutesInput.value,
+                getScheduledTasks(),
+                excludeTaskId
+            )
+        ) {
             buttonElement.innerHTML = overlapButtonHTML;
             buttonElement.className = overlapButtonClasses;
         } else {

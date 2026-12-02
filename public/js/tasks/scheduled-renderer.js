@@ -8,11 +8,7 @@ import {
     escapeHtml
 } from '../utils.js';
 import { findScheduleGaps } from '../reschedule-engine.js';
-import {
-    computeEndTimePreview,
-    computeOverlapPreview,
-    formatOverlapWarning
-} from './form-utils.js';
+import { computeEndTimePreview, renderOverlapWarning } from './form-utils.js';
 import { renderCategorySelectRow, syncCategoryColorDot } from '../category-form-utils.js';
 import { captureTaskDrafts } from './form-interaction-state.js';
 import {
@@ -334,15 +330,14 @@ export function refreshScheduledEditPreview(form, scheduledTasks) {
     const warning = form.querySelector('.edit-overlap-warning');
     const save = form.querySelector('.btn-save-edit');
     if (!warning || !save) return;
-    const result = computeOverlapPreview(
+    const message = renderOverlapWarning(
+        warning,
         start.value,
         hours.value,
         minutes.value,
         scheduledTasks,
         form.dataset.taskId
     );
-    const message = result?.overlaps.length ? formatOverlapWarning(result.overlaps) : '';
-    if (warning.textContent !== message) warning.textContent = message;
     save.innerHTML = message
         ? '<i class="fa-solid fa-triangle-exclamation mr-2" aria-hidden="true"></i>Reschedule'
         : '<i class="fa-solid fa-check mr-2" aria-hidden="true"></i>Save';
@@ -361,7 +356,8 @@ export function renderTasks(
     tasksToRender,
     eventCallbacks,
     initializeEventListeners,
-    globalCallbacks
+    globalCallbacks,
+    getPreviewTasks = () => tasksToRender
 ) {
     const taskListElement = getScheduledTaskListElement();
     if (!taskListElement) {
@@ -416,7 +412,7 @@ export function renderTasks(
     // Populate end time hints and overlap warnings for any edit forms
     taskListElement.querySelectorAll(editorSelector).forEach((form) => {
         restoreDraft(form.dataset.taskId, form);
-        refreshScheduledEditPreview(form, scheduledTasks);
+        refreshScheduledEditPreview(form, getPreviewTasks());
         syncCategoryColorDot(
             form.elements.category,
             form.querySelector('.scheduled-edit-category-dot')

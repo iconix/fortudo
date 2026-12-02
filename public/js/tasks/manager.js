@@ -10,6 +10,7 @@ import {
     convertTo12HourTime
 } from '../utils.js';
 import { putTasks, deleteTasks, loadTasks } from '../storage.js';
+import { scheduleSnapshot } from './schedule-snapshot.js';
 import { createTaskId } from '../entity-id.js';
 import { getCategoryReferenceFields } from '../taxonomy/taxonomy-selectors.js';
 
@@ -229,8 +230,7 @@ const createTaskObject = (taskData) => {
 
     let finalTask;
     if (baseTask.type === 'scheduled') {
-        const today = extractDateFromDateTime(new Date());
-        const startDateTime = timeToDateTime(taskData.startTime, today);
+        const startDateTime = taskData.startDateTime ?? timeToDateTime(taskData.startTime);
         finalTask = {
             ...baseTask,
             startDateTime,
@@ -367,7 +367,7 @@ function convertScheduledTaskToUnscheduled(task) {
     };
 }
 
-function convertUnscheduledTaskToScheduled(task, startTime, duration) {
+function convertUnscheduledTaskToScheduled(task, startDateTime, duration) {
     const {
         priority: _priority,
         estDuration,
@@ -377,8 +377,6 @@ function convertUnscheduledTaskToScheduled(task, startTime, duration) {
         manualOrder: _manualOrder,
         ...remainingTask
     } = task;
-    const today = extractDateFromDateTime(new Date());
-    const startDateTime = timeToDateTime(startTime, today);
     const scheduledDuration = duration || estDuration;
     return {
         ...remainingTask,
@@ -614,13 +612,39 @@ export function getSuggestedStartTime() {
         return latestTaskEndTime || currentTimeRounded;
     }
 }
-const createOverlapConfirmation = (operation, data, reason) => ({
-    success: false,
-    requiresConfirmation: true,
-    confirmationType: `RESCHEDULE_${operation}`,
-    ...data,
-    reason
-});
+function shiftedStartLabel(requestedStart, adjustedStart) {
+    const adjusted = new Date(adjustedStart);
+    const time = extractTimeFromDateTime(adjusted);
+    const date = extractDateFromDateTime(adjusted);
+    return date === extractDateFromDateTime(new Date(requestedStart)) ? time : `${time} on ${date}`;
+}
+
+function createOverlapConfirmation(operation, data, reason) {
+    const targetId = data.updatedTaskObject?.id ?? data.proposedTask?.id;
+    const review = {
+        schedule: scheduleSnapshot(tasks),
+        targetId,
+        target: JSON.stringify(getTaskById(targetId))
+    };
+    return {
+        success: false,
+        requiresConfirmation: true,
+        confirmationType: `RESCHEDULE_${operation}`,
+        ...data,
+        reason,
+        review
+    };
+}
+
+function checkScheduleReview(review) {
+    if (
+        review &&
+        (scheduleSnapshot(tasks) !== review.schedule ||
+            JSON.stringify(getTaskById(review.targetId)) !== review.target)
+    ) {
+        return { success: false, reason: 'The schedule changed. Review it and submit again.' };
+    }
+}
 const createSuccessfulTaskResult = (task, extra = {}) => ({
     success: true,
     task,
@@ -631,7 +655,9 @@ const createSuccessfulTaskResult = (task, extra = {}) => ({
 // ============================================================================
 // CORE TASK OPERATIONS
 // ============================================================================
-export async function addTask(taskData, isResubmissionAfterShiftConfirm = false) {
+export async function addTask(taskData, isResubmissionAfterShiftConfirm = false, review) {
+    const changed = checkScheduleReview(review);
+    if (changed) return changed;
     const validation = isValidTaskData(
         taskData.description,
         taskData.taskType,
@@ -684,6 +710,7 @@ export async function addTask(taskData, isResubmissionAfterShiftConfirm = false)
                         resubmissionTaskData: {
                             ...taskData,
                             id: taskAfterLockedCheck.id,
+                            startDateTime: taskAfterLockedCheck.startDateTime,
                             startTime: extractTimeFromDateTime(
                                 new Date(taskAfterLockedCheck.startDateTime)
                             ),
@@ -693,9 +720,7 @@ export async function addTask(taskData, isResubmissionAfterShiftConfirm = false)
                 },
                 `The task "${originalRequestedTimeTask.description}" would overlap a locked task if scheduled at ${extractTimeFromDateTime(
                     new Date(originalRequestedTimeTask.startDateTime)
-                )}, as requested. Schedule it at ${extractTimeFromDateTime(
-                    new Date(taskAfterLockedCheck.startDateTime)
-                )} instead?`
+                )}, as requested. Schedule it at ${shiftedStartLabel(originalRequestedTimeTask.startDateTime, taskAfterLockedCheck.startDateTime)} instead?`
             );
         }
     }
@@ -825,6 +850,8 @@ async function saveAddedTask(task, confirmed = false) {
 }
 
 export async function confirmAddTaskAndReschedule(confirmedPayload) {
+    const changed = checkScheduleReview(confirmedPayload.review);
+    if (changed) return changed;
     const taskToAdd =
         confirmedPayload.proposedTask ??
         confirmedPayload.task ??
@@ -870,8 +897,6 @@ export async function updateTask(index, taskData) {
         ...getCategoryReferenceFields(categoryReference)
     };
 
-    let autoRescheduledMessage;
-
     if (updatedProposedDetails.type === 'scheduled') {
         updatedProposedDetails.duration = taskData.duration;
         const today = extractDateFromDateTime(new Date());
@@ -893,28 +918,29 @@ export async function updateTask(index, taskData) {
             allOtherScheduledTasks
         );
 
-        const shifted =
-            taskAfterLockedCheck.startDateTime &&
-            updatedProposedDetails.startDateTime &&
-            taskAfterLockedCheck.startDateTime !== updatedProposedDetails.startDateTime;
+        const requestedStart = updatedProposedDetails.startDateTime;
         updatedProposedDetails = taskAfterLockedCheck;
-        const conflict = lockedConflict(updatedProposedDetails, allOtherScheduledTasks);
-        if (conflict) return conflict;
-        if (overlapsUnlocked(updatedProposedDetails, allOtherScheduledTasks)) {
-            if (!shifted) {
-                return createOverlapConfirmation(
-                    'UPDATE',
-                    { taskIndex: index, updatedTaskObject: updatedProposedDetails },
-                    'Updating this task may overlap. Reschedule others?'
-                );
-            }
-            const result = await saveTaskEdit(index, updatedProposedDetails);
-            if (result.success)
-                result.autoRescheduledMessage =
-                    'Task updated. Adjusted for locked tasks and automatically rescheduled others.';
-            return result;
+        const { plan, error } = validateAndGetReschedulePlan(
+            updatedProposedDetails,
+            allOtherScheduledTasks
+        );
+        if (error) return { success: false, reason: error };
+        const adjustedStart = updatedProposedDetails.startDateTime;
+        if (adjustedStart !== requestedStart || plan.shiftedTaskPlan.length) {
+            const startLabel = shiftedStartLabel(requestedStart, adjustedStart);
+            const changes = plan.shiftedTaskPlan.map(
+                ({ task, originalStart, newStart }) =>
+                    `"${task.description}" to ${shiftedStartLabel(originalStart, newStart)}`
+            );
+            const reason = changes.length
+                ? `Save this task at ${startLabel} and move ${changes.join(', ')}?`
+                : `A locked task overlaps the requested time. Save this task at ${startLabel} instead?`;
+            return createOverlapConfirmation(
+                'UPDATE',
+                { taskIndex: index, updatedTaskObject: updatedProposedDetails },
+                reason
+            );
         }
-        if (shifted) autoRescheduledMessage = 'Task updated. It was adjusted for locked tasks.';
     } else {
         updatedProposedDetails.priority = taskData.priority || 'medium';
         updatedProposedDetails.estDuration = taskData.estDuration;
@@ -936,9 +962,7 @@ export async function updateTask(index, taskData) {
     );
     if (!validation.isValid) return { success: false, reason: validation.reason };
 
-    const result = await saveTaskEdit(index, updatedProposedDetails);
-    if (result.success) result.autoRescheduledMessage = autoRescheduledMessage;
-    return result;
+    return saveTaskEdit(index, updatedProposedDetails);
 }
 
 export function doScheduledTaskNow(taskId, startTime) {
@@ -995,9 +1019,12 @@ export async function updateUnscheduledTask(taskId, newData) {
 }
 
 export async function confirmUpdateTaskAndReschedule(confirmedPayload) {
-    const { taskIndex: index, updatedTaskObject } = confirmedPayload;
+    const changed = checkScheduleReview(confirmedPayload.review);
+    if (changed) return changed;
+    const { updatedTaskObject } = confirmedPayload;
+    const index = getTaskIndex(updatedTaskObject?.id);
 
-    if (index === undefined || index < 0 || index >= tasks.length || !updatedTaskObject) {
+    if (index < 0 || !updatedTaskObject) {
         logger.error('confirmUpdateTaskAndReschedule: Invalid payload.', confirmedPayload);
         return { success: false, reason: 'Invalid data for update confirmation.' };
     }
@@ -1318,27 +1345,25 @@ export async function rolloverPriorDayScheduledTasks(now = new Date()) {
 }
 
 export function scheduleUnscheduledTask(taskId, startTime, duration) {
-    return placeUnscheduledTask(taskId, startTime, duration, false);
+    return placeUnscheduledTask(taskId, { startTime, duration }, false);
 }
 
-export async function confirmScheduleUnscheduledTask(taskId, scheduledTaskData) {
-    return placeUnscheduledTask(
-        taskId,
-        scheduledTaskData?.startTime,
-        scheduledTaskData?.duration,
-        true
-    );
+export async function confirmScheduleUnscheduledTask(taskId, scheduledTaskData, review) {
+    const changed = checkScheduleReview(review);
+    if (changed) return changed;
+    return placeUnscheduledTask(taskId, scheduledTaskData, true);
 }
 
-async function placeUnscheduledTask(taskId, startTime, duration, confirmed) {
+async function placeUnscheduledTask(taskId, draft, confirmed) {
     const index = tasks.findIndex((task) => task.id === taskId && task.type === 'unscheduled');
     if (index === -1) return { success: false, reason: 'Unscheduled task not found.' };
     const source = tasks[index];
-    const proposedTask = convertUnscheduledTaskToScheduled(source, startTime, duration);
+    const startDateTime = draft.startDateTime ?? timeToDateTime(draft.startTime);
+    const proposedTask = convertUnscheduledTaskToScheduled(source, startDateTime, draft.duration);
     const others = tasks.filter((task) => task.type === 'scheduled');
     const scheduledTaskData = {
         description: source.description,
-        startTime,
+        startDateTime,
         duration: proposedTask.duration,
         taskType: 'scheduled',
         category: source.category || null
@@ -1347,14 +1372,20 @@ async function placeUnscheduledTask(taskId, startTime, duration, confirmed) {
     if (!confirmed) {
         const adjusted = checkAndAdjustForLockedTasks(proposedTask, others);
         if (adjusted.startDateTime !== proposedTask.startDateTime) {
-            const adjustedTime = extractTimeFromDateTime(new Date(adjusted.startDateTime));
+            const adjustedTime = shiftedStartLabel(
+                proposedTask.startDateTime,
+                adjusted.startDateTime
+            );
             return createOverlapConfirmation(
                 'NEEDS_SHIFT_DUE_TO_LOCKED',
                 {
                     proposedTask: adjusted,
                     context: {
                         unscheduledTaskId: taskId,
-                        scheduledTaskData: { ...scheduledTaskData, startTime: adjustedTime }
+                        scheduledTaskData: {
+                            ...scheduledTaskData,
+                            startDateTime: adjusted.startDateTime
+                        }
                     }
                 },
                 `Task would overlap a locked task. Schedule at ${adjustedTime} instead?`

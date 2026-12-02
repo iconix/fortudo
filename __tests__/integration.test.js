@@ -254,7 +254,7 @@ describe('User Confirmation Flows', () => {
 
             // Confirmation should be shown
             expect(confirmSpy).toHaveBeenCalledTimes(1);
-            expect(confirmSpy.mock.calls[0][0]).toContain('Reschedule others?');
+            expect(confirmSpy.mock.calls[0][0]).toContain('"Task B" to 22:30');
 
             const tasks = getRenderedTasksDOM();
             expect(tasks.length).toBe(2);
@@ -342,7 +342,7 @@ describe('User Confirmation Flows', () => {
 
             // Confirmation should be shown because it overlaps the unlocked task
             expect(confirmSpy).toHaveBeenCalledTimes(1);
-            expect(confirmSpy.mock.calls[0][0]).toContain('Reschedule others?');
+            expect(confirmSpy.mock.calls[0][0]).toContain('"Unlocked Task A" to 22:15');
 
             const tasks = getRenderedTasksDOM();
             expect(tasks.length).toBe(2);
