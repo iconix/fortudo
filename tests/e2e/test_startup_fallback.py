@@ -3,7 +3,7 @@
 import pytest
 from playwright.sync_api import expect, sync_playwright
 
-from tests.e2e.helpers import BASE_URL, REPO_ROOT, launch_e2e_page
+from tests.e2e.helpers import BASE_URL, REPO_ROOT, launch_e2e_page, seed_and_enter_room
 
 
 @pytest.mark.parametrize("failure", ["app", "dependency"])
@@ -18,6 +18,17 @@ def test_failed_boot_can_reload_without_losing_local_data(app_server, failure, h
             page.route("**/js/config.js", lambda route: route.fulfill(
                 content_type="application/javascript", body="export const COUCHDB_URL = null;"
             ))
+            seed_and_enter_room(page, "fallback-room")
+            page.locator("#unscheduled + span").click()
+            description = page.locator('#task-form input[name="description"]')
+            description.fill("Preserved task")
+            page.locator('#task-form input[name="est-duration-minutes"]').fill("15")
+            page.locator('#task-form button[type="submit"]').click()
+            saved_task = page.locator("#unscheduled-task-list .task-card").filter(has_text="Preserved task")
+            expect(saved_task).to_be_visible()
+            task_id = saved_task.get_attribute("data-task-id")
+            assert task_id
+            description.fill("Preserved draft")
             path = "utils.js" if failure == "dependency" else "app.js"
             held = []
             if helper == "early":
@@ -53,12 +64,6 @@ def test_failed_boot_can_reload_without_losing_local_data(app_server, failure, h
                 expect(fallback).to_contain_text("Fortudo couldn’t load")
                 expect(fallback).to_have_attribute("data-visible", "true")
             expect(fallback.get_by_role("link", name="Reload", exact=True)).to_be_visible()
-            page.evaluate("""async () => {
-                sessionStorage.setItem('fortudo-task-draft:example', 'preserved draft');
-                const db = new PouchDB('fallback-test-data');
-                await db.put({_id:'example',description:'Preserved task'});
-                await db.close();
-            }""")
             if failure == "app" and helper == "late":
                 directory = REPO_ROOT / "test_screenshots"
                 directory.mkdir(exist_ok=True)
@@ -66,14 +71,11 @@ def test_failed_boot_can_reload_without_losing_local_data(app_server, failure, h
             page.unroute(f"**/js/{path}")
             with page.expect_navigation():
                 fallback.get_by_role("link", name="Reload", exact=True).click()
-            expect(page.locator("#room-entry-screen")).to_be_visible()
+            expect(description).to_have_value("Preserved draft")
+            expect(saved_task).to_have_count(1)
+            expect(saved_task).to_have_attribute("data-task-id", task_id)
             expect(fallback).to_have_count(0)
             assert page.url == url
-            assert page.evaluate("sessionStorage.getItem('fortudo-task-draft:example')") == "preserved draft"
-            assert page.evaluate("""async () => {
-                const db = new PouchDB('fallback-test-data');
-                const task = await db.get('example'); await db.close(); return task.description;
-            }""") == "Preserved task"
         finally:
             context.close()
             browser.close()
