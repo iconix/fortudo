@@ -1,3 +1,4 @@
+import { renderSavedOverlaps } from './tasks/saved-schedule-overlaps.js';
 import { logger, getCurrentTimeRounded } from './utils.js';
 import { getTaskState, getSuggestedStartTime, getTodaysScheduledTasks } from './tasks/manager.js';
 import { isActivitiesEnabled } from './settings-manager.js';
@@ -471,7 +472,13 @@ export function initializeScheduledTaskListEventListeners(eventCallbacks) {
 
 // --- Wrapper for Render Functions ---
 
+export function refreshSavedOverlaps(now = new Date()) {
+    const notice = document.getElementById('saved-schedule-overlaps');
+    if (notice) renderSavedOverlaps(notice, getTaskState(), now);
+}
+
 export function renderTasks(tasksToRender, eventCallbacks) {
+    refreshSavedOverlaps();
     const callbacks = eventCallbacks || globalScheduledTaskCallbacks;
     globalScheduledTaskCallbacks = renderScheduledTasks(
         tasksToRender,

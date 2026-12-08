@@ -24,6 +24,7 @@ describe('app room/session lifecycle', () => {
             syncRunningTimerDisplay: jest.fn(),
             getTaskState: jest.fn(() => []),
             refreshActiveTaskColor: jest.fn(),
+            refreshSavedOverlaps: jest.fn(),
             refreshCurrentGapHighlight: jest.fn(),
             refreshStartTimeField: jest.fn(),
             getRunningActivity: jest.fn(() => null),
@@ -495,6 +496,7 @@ describe('app room/session lifecycle', () => {
         expect(deps.deleteCompletedUnscheduledTasks).not.toHaveBeenCalled();
         expect(deps.rolloverPriorDayScheduledTasks).not.toHaveBeenCalled();
 
+        expect(deps.refreshSavedOverlaps).toHaveBeenCalledTimes(1);
         preparationPending = false;
         await jest.advanceTimersByTimeAsync(1000);
 
