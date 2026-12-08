@@ -26,6 +26,7 @@ import {
 import { refreshActiveTaskColor, refreshCurrentGapHighlight } from './tasks/scheduled-renderer.js';
 import {
     renderTasks,
+    refreshSavedOverlaps,
     refreshUI as refreshDomUI,
     getSuggestedFormStartTime,
     updateStartTimeField,
@@ -291,6 +292,7 @@ async function bootRoom(roomCode) {
         syncRunningTimerDisplay,
         getTaskState,
         refreshActiveTaskColor,
+        refreshSavedOverlaps,
         refreshCurrentGapHighlight,
         refreshStartTimeField,
         getRunningActivity,

@@ -8,6 +8,7 @@ export function createRoomSessionLifecycle({
     syncRunningTimerDisplay,
     getTaskState,
     refreshActiveTaskColor,
+    refreshSavedOverlaps,
     refreshCurrentGapHighlight,
     refreshStartTimeField,
     getRunningActivity,
@@ -209,6 +210,7 @@ export function createRoomSessionLifecycle({
             if (currentDate !== lastObservedDate) {
                 lastObservedDate = currentDate;
                 pendingDayRolloverAt = now;
+                refreshSavedOverlaps(now);
             }
 
             if (pendingDayRolloverAt && canPersistLifecycleMutations()) {

@@ -472,9 +472,13 @@ export function initializeScheduledTaskListEventListeners(eventCallbacks) {
 
 // --- Wrapper for Render Functions ---
 
-export function renderTasks(tasksToRender, eventCallbacks) {
+export function refreshSavedOverlaps(now = new Date()) {
     const notice = document.getElementById('saved-schedule-overlaps');
-    if (notice) renderSavedOverlaps(notice, getTaskState(), new Date());
+    if (notice) renderSavedOverlaps(notice, getTaskState(), now);
+}
+
+export function renderTasks(tasksToRender, eventCallbacks) {
+    refreshSavedOverlaps();
     const callbacks = eventCallbacks || globalScheduledTaskCallbacks;
     globalScheduledTaskCallbacks = renderScheduledTasks(
         tasksToRender,
