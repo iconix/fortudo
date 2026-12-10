@@ -28,11 +28,16 @@ The `docs/` root contains this index only.
 
 ### Architecture
 
-- [Architecture Assessment](architecture/ARCHITECTURE-ASSESSMENT.md)
-- [Offline Client Migration Safety](architecture/OFFLINE-CLIENT-MIGRATION-SAFETY.md)
-- [Room Identity and Access Risk](architecture/ROOM-IDENTITY-AND-ACCESS-RISK.md)
-- [dat-411 recovery blockers and proposed fixes](architecture/DAT-411-RECOVERY-REVIEW.md)
-- [Cloud deletion-marker expiry reproduction and proposal](architecture/TOMBSTONE-RETENTION-REVIEW.md)
+| When you need to… | Start here |
+| --- | --- |
+| Find which subsystem owns a behavior or trace a room, task, or timer workflow. | [Production subsystem map](architecture/PRODUCTION-SUBSYSTEMS.md) |
+| Find a past regression, the check that catches it, or the evidence from replaying it. | [Regression history audit](architecture/2026-11-history-audit/README.md) |
+| Plan a schema change that must survive an older offline client reconnecting and saving a record. | [Offline client migration safety](architecture/OFFLINE-CLIENT-MIGRATION-SAFETY.md) |
+| Evaluate room renaming, invitations, credential rotation, or use beyond the trusted-household assumptions. | [Room identity and access risk](architecture/ROOM-IDENTITY-AND-ACCESS-RISK.md) |
+| Decide which historical records recovery can safely restore when they fail the current rules for new writes. | [dat-411 recovery review](architecture/DAT-411-RECOVERY-REVIEW.md) |
+| Diagnose why sync blocks editing or retries a deletion after the cloud has forgotten the record. | [Deletion-marker expiry review](architecture/TOMBSTONE-RETENTION-REVIEW.md) |
+
+For the coordinator decision cited by older implementation plans, see the [pre-Activities architecture assessment](architecture/ARCHITECTURE-ASSESSMENT.md).
 
 ### Operations
 
