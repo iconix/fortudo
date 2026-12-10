@@ -146,3 +146,30 @@ def test_cleanup_union_is_stable_and_deduplicated():
         protected_channel_id=current,
         expired_at_or_before="2026-07-22T00:00:00Z",
     ) == [legacy, "pr100-old"]
+
+
+@pytest.mark.parametrize("sign", ["+", "-"])
+@pytest.mark.parametrize("minutes", [60, 61, 99])
+def test_cleanup_rejects_impossible_offset_minutes(sign, minutes):
+    inventory = {"channels": [channel("pr2-closed", expire_time=f"2026-01-01T01:00:00{sign}00:{minutes}")]}
+    with pytest.raises(ValueError):
+        find_expired_preview_channel_ids(
+            inventory, protected_channel_id="pr1-open", expired_at_or_before="2026-11-01T00:00:00Z"
+        )
+
+
+def test_cleanup_is_independent_of_inventory_order_and_timestamp_spelling():
+    from itertools import permutations
+
+    for same_instant in ["2026-01-01T00:00:00Z", "2026-01-01T01:00:00+01:00", "2025-12-31T18:30:00-05:30"]:
+        rows = [
+            channel("pr1-open", expire_time=same_instant),
+            channel("pr2-old", expire_time=same_instant),
+            channel("pr3-future", expire_time="2026-01-01T00:00:00.000000001Z"),
+            channel("live", expire_time=same_instant),
+        ]
+        for order in permutations(rows):
+            assert find_expired_preview_channel_ids(
+                {"channels": [*order, *order]}, protected_channel_id="pr1-open",
+                expired_at_or_before="2026-01-01T00:00:00Z",
+            ) == ["pr2-old"]

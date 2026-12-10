@@ -13,7 +13,7 @@ LEGACY_SHA_SUFFIX = re.compile(r"^[0-9a-f]{7}$")
 PR_PREVIEW_CHANNEL = re.compile(r"^pr[1-9][0-9]*-[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$")
 RFC3339_TIMESTAMP = re.compile(
     r"^(?P<date>\d{4}-\d{2}-\d{2})T(?P<time>\d{2}:\d{2}:\d{2})"
-    r"(?:\.(?P<fraction>\d{1,9}))?(?P<zone>Z|[+-]\d{2}:\d{2})$"
+    r"(?:\.(?P<fraction>\d{1,9}))?(?P<zone>Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$"
 )
 UNIX_EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 
